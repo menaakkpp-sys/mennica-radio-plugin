@@ -35,6 +35,7 @@ public class MennicaRadioPlugin extends Plugin
 {
     private static final Logger log = LoggerFactory.getLogger(MennicaRadioPlugin.class);
     private static final long POLL_INTERVAL_SECONDS = 15L;
+    private static final String CHAT_SENDER = "Radio Mennica";
 
     @Inject private Client client;
     @Inject private ClientThread clientThread;
@@ -164,9 +165,9 @@ public class MennicaRadioPlugin extends Plugin
                         clientThread.invoke(() -> {
                             // Each type routes the announcement to its matching RuneLite chat tab.
                             // The ALL tab will consequently show three copies of the announcement.
-                            client.addChatMessage(ChatMessageType.PUBLICCHAT, "", chatMessage, null);
-                            client.addChatMessage(ChatMessageType.PRIVATECHAT, "", chatMessage, null);
-                            client.addChatMessage(ChatMessageType.CLAN_CHAT, "", chatMessage, null);
+                            client.addChatMessage(ChatMessageType.PUBLICCHAT, CHAT_SENDER, chatMessage, null);
+                            client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
+                            client.addChatMessage(ChatMessageType.CLAN_CHAT, CHAT_SENDER, chatMessage, null);
                         });
                     }
                 }
