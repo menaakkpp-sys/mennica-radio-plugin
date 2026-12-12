@@ -175,11 +175,19 @@ public class MennicaRadioPlugin extends Plugin
                         }
 
                         clientThread.invoke(() -> {
-                            // Each type routes the announcement to its matching RuneLite chat tab.
-                            // The ALL tab will consequently show three copies of the announcement.
-                            client.addChatMessage(ChatMessageType.PUBLICCHAT, CHAT_SENDER, chatMessage, null);
-                            client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
-                            client.addChatMessage(ChatMessageType.CLAN_CHAT, CHAT_SENDER, chatMessage, null);
+                            // Route announcements only to the chat tabs selected in the plugin configuration.
+                            if (config.publicChatEnabled())
+                            {
+                                client.addChatMessage(ChatMessageType.PUBLICCHAT, CHAT_SENDER, chatMessage, null);
+                            }
+                            if (config.privateChatEnabled())
+                            {
+                                client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
+                            }
+                            if (config.clanChatEnabled())
+                            {
+                                client.addChatMessage(ChatMessageType.CLAN_CHAT, CHAT_SENDER, chatMessage, null);
+                            }
                         });
                     }
                 }
