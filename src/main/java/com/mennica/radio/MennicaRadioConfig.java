@@ -36,6 +36,18 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "trackTitleAnnouncementsEnabled",
+        name = "Pokazuj tytul aktualnego utworu",
+        description = "Show the current track title in Clan chat when the song changes.",
+        section = radioSettings,
+        position = 3
+    )
+    default boolean trackTitleAnnouncementsEnabled()
+    {
+        return false;
+    }
+
+    @ConfigItem(
         keyName = "listenerCountAnnouncementsEnabled",
         name = "Informuj o liczbie sluchaczy",
         description = "Send a Clan chat message whenever another listener joins MENNICA Radio.",
