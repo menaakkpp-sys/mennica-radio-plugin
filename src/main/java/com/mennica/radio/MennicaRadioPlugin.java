@@ -46,7 +46,7 @@ public class MennicaRadioPlugin extends Plugin
     private static final Logger log = LoggerFactory.getLogger(MennicaRadioPlugin.class);
     private static final long POLL_INTERVAL_SECONDS = 15L;
     private static final String CHAT_SENDER = "Radio Mennica";
-    private static final String OPEN_WEBSITE_OPTION = "Open MENNICA website";
+    private static final String OPEN_WEBSITE_OPTION = "Otworz strone Mennicy";
     private static final String WEBSITE_URL = "https://miednica.site";
 
     @Inject private Client client;
