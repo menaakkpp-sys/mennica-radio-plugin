@@ -3,15 +3,32 @@ package com.mennica.radio;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 
 @ConfigGroup("mennica-radio")
 public interface MennicaRadioConfig extends Config
 {
+    @ConfigSection(
+        name = "Radio settings",
+        description = "Main MENNICA Radio settings.",
+        position = 0
+    )
+    String radioSettings = "radioSettings";
+
+    @ConfigSection(
+        name = "Chat channels",
+        description = "Choose where MENNICA Radio announcements are displayed.",
+        position = 1
+    )
+    String chatChannels = "chatChannels";
+
     @ConfigItem(
         keyName = "enabled",
         name = "Enable radio announcements",
         description = "Allow this plugin to contact the MENNICA website and display radio announcements.",
-        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers"
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+        section = radioSettings,
+        position = 0
     )
     default boolean enabled()
     {
@@ -19,9 +36,23 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "serverUrl",
+        name = "MENNICA website URL",
+        description = "Base HTTPS URL of the MENNICA website, without a trailing slash.",
+        section = radioSettings,
+        position = 1
+    )
+    default String serverUrl()
+    {
+        return "";
+    }
+
+    @ConfigItem(
         keyName = "publicChatEnabled",
         name = "Public chat",
-        description = "Show MENNICA Radio announcements in Public chat."
+        description = "Show MENNICA Radio announcements in Public chat.",
+        section = chatChannels,
+        position = 0
     )
     default boolean publicChatEnabled()
     {
@@ -31,7 +62,9 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(
         keyName = "privateChatEnabled",
         name = "Private chat",
-        description = "Show MENNICA Radio announcements in Private chat."
+        description = "Show MENNICA Radio announcements in Private chat.",
+        section = chatChannels,
+        position = 1
     )
     default boolean privateChatEnabled()
     {
@@ -41,20 +74,12 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(
         keyName = "clanChatEnabled",
         name = "Clan chat",
-        description = "Show MENNICA Radio announcements in Clan chat."
+        description = "Show MENNICA Radio announcements in Clan chat.",
+        section = chatChannels,
+        position = 2
     )
     default boolean clanChatEnabled()
     {
         return true;
-    }
-
-    @ConfigItem(
-        keyName = "serverUrl",
-        name = "MENNICA website URL",
-        description = "Base HTTPS URL of the MENNICA website, without a trailing slash."
-    )
-    default String serverUrl()
-    {
-        return "";
     }
 }
