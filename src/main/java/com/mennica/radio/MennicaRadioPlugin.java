@@ -186,7 +186,7 @@ public class MennicaRadioPlugin extends Plugin
                             }
                             if (config.clanChatEnabled())
                             {
-                                client.addChatMessage(ChatMessageType.CLAN_CHAT, CHAT_SENDER, chatMessage, null);
+                                client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, "");
                             }
                         });
                     }
