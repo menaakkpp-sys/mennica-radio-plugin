@@ -11,7 +11,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.client.callback.ClientThread;
@@ -19,19 +18,21 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.Call;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-@Slf4j
 @PluginDescriptor(
     name = "Mennica Radio",
     description = "Shows MENNICA website radio announcements in the RuneLite chatbox."
 )
 public class MennicaRadioPlugin extends Plugin
 {
+    private static final Logger log = LoggerFactory.getLogger(MennicaRadioPlugin.class);
     private static final long POLL_INTERVAL_SECONDS = 15L;
 
     @Inject private Client client;
