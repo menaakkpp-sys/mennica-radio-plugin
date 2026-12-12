@@ -428,7 +428,7 @@ public class MennicaRadioPlugin extends Plugin
                         }
                         lastDiscordEventId = id;
 
-                        String chatMessage = "Dodano nowy post w dziale Ogloszenia! Zapraszam do odczytania!";
+                        String chatMessage = "Na Mennicy dodano nowy post w dziale Ogloszenia! Zapraszam do sprawdzenia!";
                         clientThread.invoke(() -> {
                             if (config.privateChatEnabled())
                             {
