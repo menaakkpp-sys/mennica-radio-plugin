@@ -19,6 +19,36 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "publicChatEnabled",
+        name = "Public chat",
+        description = "Show MENNICA Radio announcements in Public chat."
+    )
+    default boolean publicChatEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(
+        keyName = "privateChatEnabled",
+        name = "Private chat",
+        description = "Show MENNICA Radio announcements in Private chat."
+    )
+    default boolean privateChatEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(
+        keyName = "clanChatEnabled",
+        name = "Clan chat",
+        description = "Show MENNICA Radio announcements in Clan chat."
+    )
+    default boolean clanChatEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "serverUrl",
         name = "MENNICA website URL",
         description = "Base HTTPS URL of the MENNICA website, without a trailing slash."
