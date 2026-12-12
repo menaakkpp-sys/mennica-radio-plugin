@@ -36,6 +36,18 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "discordAnnouncementsEnabled",
+        name = "Discord announcements",
+        description = "Show a notification in Private chat and Clan chat when a new Discord announcement is posted.",
+        section = radioSettings,
+        position = 4
+    )
+    default boolean discordAnnouncementsEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "trackTitleAnnouncementsEnabled",
         name = "Pokazuj tytul aktualnego utworu",
         description = "Show the current track title in Clan chat when the song changes.",
