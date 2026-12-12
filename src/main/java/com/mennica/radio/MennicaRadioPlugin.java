@@ -61,6 +61,8 @@ public class MennicaRadioPlugin extends Plugin
     private volatile long lastEventId = -1L;
     private volatile long lastListenerEventId = -1L;
     private final AtomicBoolean listenerRequestInFlight = new AtomicBoolean(false);
+    private volatile long lastDiscordEventId = -1L;
+    private final AtomicBoolean discordRequestInFlight = new AtomicBoolean(false);
     private volatile String lastTrackKey = null;
     private final AtomicBoolean trackRequestInFlight = new AtomicBoolean(false);
 
@@ -78,6 +80,8 @@ public class MennicaRadioPlugin extends Plugin
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 7L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     @Override
@@ -91,6 +95,7 @@ public class MennicaRadioPlugin extends Plugin
         requestInFlight.set(false);
         listenerRequestInFlight.set(false);
         trackRequestInFlight.set(false);
+        discordRequestInFlight.set(false);
     }
 
     private void pollIfEnabled()
@@ -324,6 +329,125 @@ public class MennicaRadioPlugin extends Plugin
                 finally
                 {
                     listenerRequestInFlight.set(false);
+                }
+            }
+        });
+    }
+
+    private void pollDiscordAnnouncementsIfEnabled()
+    {
+        if (!config.enabled() || !config.discordAnnouncementsEnabled()
+            || (!config.privateChatEnabled() && !config.clanChatEnabled()))
+        {
+            lastDiscordEventId = -1L;
+            return;
+        }
+        if (discordRequestInFlight.get())
+        {
+            return;
+        }
+
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://") || base.length() > 200)
+        {
+            return;
+        }
+
+        HttpUrl url = HttpUrl.parse(base + "/api/radio/plugin/discord-events");
+        if (url == null)
+        {
+            return;
+        }
+        url = url.newBuilder()
+            .addQueryParameter("after", Long.toString(lastDiscordEventId))
+            .build();
+
+        Request request = new Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .get()
+            .build();
+
+        if (!discordRequestInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                discordRequestInFlight.set(false);
+                log.debug("MENNICA Radio Discord announcement request failed", exception);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (!closeable.isSuccessful() || closeable.body() == null)
+                    {
+                        return;
+                    }
+
+                    JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (payload == null || !payload.has("events") || !payload.get("events").isJsonArray())
+                    {
+                        return;
+                    }
+
+                    if (lastDiscordEventId < 0 && payload.has("cursor"))
+                    {
+                        lastDiscordEventId = payload.get("cursor").getAsLong();
+                        return;
+                    }
+
+                    JsonArray events = payload.getAsJsonArray("events");
+                    for (JsonElement element : events)
+                    {
+                        if (!element.isJsonObject())
+                        {
+                            continue;
+                        }
+                        JsonObject event = element.getAsJsonObject();
+                        if (!event.has("id"))
+                        {
+                            continue;
+                        }
+
+                        long id = event.get("id").getAsLong();
+                        if (id <= lastDiscordEventId)
+                        {
+                            continue;
+                        }
+                        lastDiscordEventId = id;
+
+                        String chatMessage = "Dodano nowy post w dziale Ogloszenia! Zapraszam do odczytania!";
+                        clientThread.invoke(() -> {
+                            if (config.privateChatEnabled())
+                            {
+                                client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
+                            }
+                            if (config.clanChatEnabled())
+                            {
+                                client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, "");
+                            }
+                        });
+                    }
+                }
+                catch (RuntimeException exception)
+                {
+                    log.debug("Invalid MENNICA Radio Discord announcement response", exception);
+                }
+                finally
+                {
+                    discordRequestInFlight.set(false);
                 }
             }
         });
