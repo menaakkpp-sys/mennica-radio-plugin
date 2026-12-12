@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Provides;
 import java.io.IOException;
+import java.text.Normalizer;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -18,13 +19,13 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.Call;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import okhttp3.Callback;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import okhttp3.Callback;
 
 @PluginDescriptor(
     name = "Mennica Radio",
@@ -154,8 +155,18 @@ public class MennicaRadioPlugin extends Plugin
                         }
 
                         lastEventId = id;
-                        clientThread.invoke(() -> client.addChatMessage(
-                            ChatMessageType.GAMEMESSAGE, "", message, null));
+                        String chatMessage = toRuneLiteText(message);
+                        if (chatMessage.isEmpty())
+                        {
+                            continue;
+                        }
+
+                        clientThread.invoke(() -> {
+                            // RuneLite filters PUBLICCHAT and CLAN_CHAT into their respective tabs.
+                            // Both are also visible in ALL, so the ALL tab will show two copies.
+                            client.addChatMessage(ChatMessageType.PUBLICCHAT, "", chatMessage, null);
+                            client.addChatMessage(ChatMessageType.CLAN_CHAT, "", chatMessage, null);
+                        });
                     }
                 }
                 catch (RuntimeException exception)
@@ -168,6 +179,17 @@ public class MennicaRadioPlugin extends Plugin
                 }
             }
         });
+    }
+
+    private static String toRuneLiteText(String message)
+    {
+        String ascii = message
+            .replace("Ł", "L")
+            .replace("ł", "l");
+        ascii = Normalizer.normalize(ascii, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+", "");
+        // RuneLite's chat font does not reliably support emoji or other non-ASCII glyphs.
+        return ascii.replaceAll("[^\\x20-\\x7E]", "").trim();
     }
 
     @Provides
