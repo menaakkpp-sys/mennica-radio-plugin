@@ -211,8 +211,13 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollListenerCountIfEnabled()
     {
-        if (!config.enabled() || !config.listenerCountAnnouncementsEnabled()
-            || listenerRequestInFlight.get())
+        if (!config.enabled() || !config.listenerCountAnnouncementsEnabled())
+        {
+            // Start from the current server cursor when the option is enabled again.
+            lastListenerEventId = -1L;
+            return;
+        }
+        if (listenerRequestInFlight.get())
         {
             return;
         }
