@@ -9,6 +9,7 @@ import java.awt.Desktop;
 import java.io.IOException;
 import java.net.URI;
 import java.text.Normalizer;
+import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -206,47 +207,48 @@ public class MennicaRadioPlugin extends Plugin
     @Subscribe
     public void onMenuEntryAdded(MenuEntryAdded event)
     {
-        if (!"Report".equals(event.getOption()))
-        {
-            return;
-        }
-
         int groupId = WidgetUtil.componentToInterface(event.getActionParam1());
         int childId = WidgetUtil.componentToId(event.getActionParam1());
-        if (!CHAT_SENDER.equals(Text.removeTags(event.getTarget())))
+
+        // In the split private-message interface, keep only the MENNICA website action.
+        if (groupId == InterfaceID.PM_CHAT
+            && CHAT_SENDER.equals(Text.removeTags(event.getTarget())))
+        {
+            if ("Report".equals(event.getOption()))
+            {
+                client.createMenuEntry(1)
+                    .setOption(OPEN_WEBSITE_OPTION)
+                    .setTarget("")
+                    .setType(MenuAction.RUNELITE)
+                    .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
+            }
+
+            client.setMenuEntries(Arrays.stream(client.getMenuEntries())
+                .filter(menuEntry -> OPEN_WEBSITE_OPTION.equals(menuEntry.getOption()))
+                .toArray(net.runelite.api.MenuEntry[]::new));
+            return;
+        }
+
+        // Keep the existing context-menu behavior for announcements in the main chatbox.
+        if (!"Report".equals(event.getOption())
+            || groupId != InterfaceID.CHATBOX
+            || !CHAT_SENDER.equals(Text.removeTags(event.getTarget())))
         {
             return;
         }
 
-        if (groupId == InterfaceID.CHATBOX)
+        Widget senderWidget = client.getWidget(InterfaceID.CHATBOX, childId);
+        if (senderWidget == null || senderWidget.getParent() == null
+            || senderWidget.getParent().getId() != InterfaceID.Chatbox.SCROLLAREA)
         {
-            Widget senderWidget = client.getWidget(InterfaceID.CHATBOX, childId);
-            if (senderWidget == null || senderWidget.getParent() == null
-                || senderWidget.getParent().getId() != InterfaceID.Chatbox.SCROLLAREA)
-            {
-                return;
-            }
+            return;
+        }
 
-            // Chatbox sender widgets map to message-content widgets in the dynamic chat list.
-            int firstLine = WidgetUtil.componentToId(InterfaceID.Chatbox.LINE0);
-            int messageChildId = (childId - firstLine) * 4 + 1;
-            Widget messageWidget = senderWidget.getParent().getChild(messageChildId);
-            if (messageWidget == null || messageWidget.getText() == null
-                || messageWidget.getText().trim().isEmpty())
-            {
-                return;
-            }
-        }
-        else if (groupId == InterfaceID.PM_CHAT)
-        {
-            // Split private messages use a separate interface from the main chatbox.
-            Widget privateMessageWidget = client.getWidget(InterfaceID.PM_CHAT, childId);
-            if (privateMessageWidget == null)
-            {
-                return;
-            }
-        }
-        else
+        int firstLine = WidgetUtil.componentToId(InterfaceID.Chatbox.LINE0);
+        int messageChildId = (childId - firstLine) * 4 + 1;
+        Widget messageWidget = senderWidget.getParent().getChild(messageChildId);
+        if (messageWidget == null || messageWidget.getText() == null
+            || messageWidget.getText().trim().isEmpty())
         {
             return;
         }
