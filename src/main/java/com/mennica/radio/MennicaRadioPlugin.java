@@ -206,28 +206,47 @@ public class MennicaRadioPlugin extends Plugin
     @Subscribe
     public void onMenuEntryAdded(MenuEntryAdded event)
     {
-        // RuneLite exposes chat message context actions through the sender widget's "Report" entry.
-        if (!"Report".equals(event.getOption())
-            || WidgetUtil.componentToInterface(event.getActionParam1()) != InterfaceID.CHATBOX)
+        if (!"Report".equals(event.getOption()))
         {
             return;
         }
 
+        int groupId = WidgetUtil.componentToInterface(event.getActionParam1());
         int childId = WidgetUtil.componentToId(event.getActionParam1());
-        Widget senderWidget = client.getWidget(InterfaceID.CHATBOX, childId);
-        if (senderWidget == null || senderWidget.getParent() == null
-            || senderWidget.getParent().getId() != InterfaceID.Chatbox.SCROLLAREA
-            || !CHAT_SENDER.equals(Text.removeTags(event.getTarget())))
+        if (!CHAT_SENDER.equals(Text.removeTags(event.getTarget())))
         {
             return;
         }
 
-        // Chat sender widgets and message-content widgets use matching positions in the dynamic chat list.
-        int firstLine = WidgetUtil.componentToId(InterfaceID.Chatbox.LINE0);
-        int messageChildId = (childId - firstLine) * 4 + 1;
-        Widget messageWidget = senderWidget.getParent().getChild(messageChildId);
-        if (messageWidget == null || messageWidget.getText() == null
-            || messageWidget.getText().trim().isEmpty())
+        if (groupId == InterfaceID.CHATBOX)
+        {
+            Widget senderWidget = client.getWidget(InterfaceID.CHATBOX, childId);
+            if (senderWidget == null || senderWidget.getParent() == null
+                || senderWidget.getParent().getId() != InterfaceID.Chatbox.SCROLLAREA)
+            {
+                return;
+            }
+
+            // Chatbox sender widgets map to message-content widgets in the dynamic chat list.
+            int firstLine = WidgetUtil.componentToId(InterfaceID.Chatbox.LINE0);
+            int messageChildId = (childId - firstLine) * 4 + 1;
+            Widget messageWidget = senderWidget.getParent().getChild(messageChildId);
+            if (messageWidget == null || messageWidget.getText() == null
+                || messageWidget.getText().trim().isEmpty())
+            {
+                return;
+            }
+        }
+        else if (groupId == InterfaceID.PM_CHAT)
+        {
+            // Split private messages use a separate interface from the main chatbox.
+            Widget privateMessageWidget = client.getWidget(InterfaceID.PM_CHAT, childId);
+            if (privateMessageWidget == null)
+            {
+                return;
+            }
+        }
+        else
         {
             return;
         }
