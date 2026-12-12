@@ -32,7 +32,7 @@ public interface MennicaRadioConfig extends Config
     )
     default boolean enabled()
     {
-        return false;
+        return true;
     }
 
     @ConfigItem(
@@ -44,7 +44,7 @@ public interface MennicaRadioConfig extends Config
     )
     default boolean trackTitleAnnouncementsEnabled()
     {
-        return false;
+        return true;
     }
 
     @ConfigItem(
@@ -56,7 +56,7 @@ public interface MennicaRadioConfig extends Config
     )
     default boolean listenerCountAnnouncementsEnabled()
     {
-        return false;
+        return true;
     }
 
     @ConfigItem(
