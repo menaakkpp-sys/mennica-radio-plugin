@@ -36,6 +36,18 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "listenerCountAnnouncementsEnabled",
+        name = "Informuj o liczbie sluchaczy",
+        description = "Send a Clan chat message whenever another listener joins MENNICA Radio.",
+        section = radioSettings,
+        position = 2
+    )
+    default boolean listenerCountAnnouncementsEnabled()
+    {
+        return false;
+    }
+
+    @ConfigItem(
         keyName = "serverUrl",
         name = "MENNICA website URL",
         description = "Base HTTPS URL of the MENNICA website, without a trailing slash.",
