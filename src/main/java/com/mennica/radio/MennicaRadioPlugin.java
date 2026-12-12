@@ -5,8 +5,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Provides;
+import java.awt.Desktop;
 import java.io.IOException;
+import java.net.URI;
 import java.text.Normalizer;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -14,8 +17,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.MenuAction;
+import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.Call;
@@ -26,6 +35,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import net.runelite.client.util.Text;
 
 @PluginDescriptor(
     name = "Mennica Radio",
@@ -36,6 +46,8 @@ public class MennicaRadioPlugin extends Plugin
     private static final Logger log = LoggerFactory.getLogger(MennicaRadioPlugin.class);
     private static final long POLL_INTERVAL_SECONDS = 15L;
     private static final String CHAT_SENDER = "Radio Mennica";
+    private static final String OPEN_WEBSITE_OPTION = "Otwórz stronę MENNICY";
+    private static final String WEBSITE_URL = "https://miednica.site";
 
     @Inject private Client client;
     @Inject private ClientThread clientThread;
@@ -181,6 +193,59 @@ public class MennicaRadioPlugin extends Plugin
                 }
             }
         });
+    }
+
+    @Subscribe
+    public void onMenuEntryAdded(MenuEntryAdded event)
+    {
+        // RuneLite exposes chat message context actions through the sender widget's "Report" entry.
+        if (!"Report".equals(event.getOption())
+            || WidgetUtil.componentToInterface(event.getActionParam1()) != InterfaceID.CHATBOX)
+        {
+            return;
+        }
+
+        int childId = WidgetUtil.componentToId(event.getActionParam1());
+        Widget senderWidget = client.getWidget(InterfaceID.CHATBOX, childId);
+        if (senderWidget == null || senderWidget.getParent() == null
+            || senderWidget.getParent().getId() != InterfaceID.Chatbox.SCROLLAREA
+            || !CHAT_SENDER.equals(Text.removeTags(event.getTarget())))
+        {
+            return;
+        }
+
+        // Chat sender widgets and message-content widgets use matching positions in the dynamic chat list.
+        int firstLine = WidgetUtil.componentToId(InterfaceID.Chatbox.LINE0);
+        int messageChildId = (childId - firstLine) * 4 + 1;
+        Widget messageWidget = senderWidget.getParent().getChild(messageChildId);
+        if (messageWidget == null || messageWidget.getText() == null
+            || messageWidget.getText().trim().isEmpty())
+        {
+            return;
+        }
+
+        client.createMenuEntry(1)
+            .setOption(OPEN_WEBSITE_OPTION)
+            .setTarget("")
+            .setType(MenuAction.RUNELITE)
+            .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
+    }
+
+    private void openWebsite()
+    {
+        try
+        {
+            if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
+            {
+                log.warn("Opening the MENNICA website is not supported on this system");
+                return;
+            }
+            Desktop.getDesktop().browse(URI.create(WEBSITE_URL));
+        }
+        catch (Exception exception)
+        {
+            log.warn("Could not open the MENNICA website", exception);
+        }
     }
 
     private static String toRuneLiteText(String message)
