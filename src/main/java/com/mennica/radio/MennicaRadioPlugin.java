@@ -19,13 +19,13 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.Call;
+import okhttp3.Callback;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import okhttp3.Callback;
 
 @PluginDescriptor(
     name = "Mennica Radio",
@@ -162,9 +162,10 @@ public class MennicaRadioPlugin extends Plugin
                         }
 
                         clientThread.invoke(() -> {
-                            // RuneLite filters PUBLICCHAT and CLAN_CHAT into their respective tabs.
-                            // Both are also visible in ALL, so the ALL tab will show two copies.
+                            // Each type routes the announcement to its matching RuneLite chat tab.
+                            // The ALL tab will consequently show three copies of the announcement.
                             client.addChatMessage(ChatMessageType.PUBLICCHAT, "", chatMessage, null);
+                            client.addChatMessage(ChatMessageType.PRIVATECHAT, "", chatMessage, null);
                             client.addChatMessage(ChatMessageType.CLAN_CHAT, "", chatMessage, null);
                         });
                     }
