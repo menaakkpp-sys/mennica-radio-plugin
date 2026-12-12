@@ -59,6 +59,8 @@ public class MennicaRadioPlugin extends Plugin
     private ScheduledExecutorService scheduler;
     private final AtomicBoolean requestInFlight = new AtomicBoolean(false);
     private volatile long lastEventId = -1L;
+    private volatile long lastListenerEventId = -1L;
+    private final AtomicBoolean listenerRequestInFlight = new AtomicBoolean(false);
 
     @Override
     protected void startUp()
@@ -69,6 +71,8 @@ public class MennicaRadioPlugin extends Plugin
             return thread;
         });
         scheduler.scheduleWithFixedDelay(this::pollIfEnabled, 3L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
@@ -81,6 +85,7 @@ public class MennicaRadioPlugin extends Plugin
             scheduler = null;
         }
         requestInFlight.set(false);
+        listenerRequestInFlight.set(false);
     }
 
     private void pollIfEnabled()
@@ -199,6 +204,116 @@ public class MennicaRadioPlugin extends Plugin
                 finally
                 {
                     requestInFlight.set(false);
+                }
+            }
+        });
+    }
+
+    private void pollListenerCountIfEnabled()
+    {
+        if (!config.enabled() || !config.listenerCountAnnouncementsEnabled()
+            || listenerRequestInFlight.get())
+        {
+            return;
+        }
+
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://") || base.length() > 200)
+        {
+            return;
+        }
+
+        HttpUrl url = HttpUrl.parse(base + "/api/radio/plugin/listener-events");
+        if (url == null)
+        {
+            return;
+        }
+        url = url.newBuilder()
+            .addQueryParameter("after", Long.toString(lastListenerEventId))
+            .build();
+
+        Request request = new Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .get()
+            .build();
+
+        if (!listenerRequestInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                listenerRequestInFlight.set(false);
+                log.debug("MENNICA Radio listener-count request failed", exception);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (!closeable.isSuccessful() || closeable.body() == null)
+                    {
+                        return;
+                    }
+
+                    JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (payload == null || !payload.has("events") || !payload.get("events").isJsonArray())
+                    {
+                        return;
+                    }
+
+                    if (lastListenerEventId < 0 && payload.has("cursor"))
+                    {
+                        lastListenerEventId = payload.get("cursor").getAsLong();
+                        return;
+                    }
+
+                    JsonArray events = payload.getAsJsonArray("events");
+                    for (JsonElement element : events)
+                    {
+                        if (!element.isJsonObject())
+                        {
+                            continue;
+                        }
+                        JsonObject event = element.getAsJsonObject();
+                        if (!event.has("id") || !event.has("message"))
+                        {
+                            continue;
+                        }
+
+                        long id = event.get("id").getAsLong();
+                        String message = event.get("message").getAsString();
+                        if (id <= lastListenerEventId)
+                        {
+                            continue;
+                        }
+                        lastListenerEventId = id;
+
+                        String chatMessage = toRuneLiteText(message);
+                        if (!chatMessage.isEmpty())
+                        {
+                            clientThread.invoke(() ->
+                                client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                        }
+                    }
+                }
+                catch (RuntimeException exception)
+                {
+                    log.debug("Invalid MENNICA Radio listener-count response", exception);
+                }
+                finally
+                {
+                    listenerRequestInFlight.set(false);
                 }
             }
         });
