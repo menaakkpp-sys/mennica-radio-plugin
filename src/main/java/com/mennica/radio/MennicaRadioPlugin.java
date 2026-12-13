@@ -1243,6 +1243,7 @@ public class MennicaRadioPlugin extends Plugin
             currentTrackPlaying = false;
             currentTrackProgressUpdatedAt = 0L;
             trackOverlayVisibleUntil = 0L;
+            trackAnnouncementClanMessage = null;
             currentSkipVotes = 0;
             currentSkipListeners = 0;
             currentTrackSkipVoted = false;
@@ -1307,6 +1308,7 @@ public class MennicaRadioPlugin extends Plugin
                         currentTrackPosition = 0D;
                         currentTrackPlaying = false;
                         currentTrackProgressUpdatedAt = 0L;
+                        trackAnnouncementClanMessage = null;
                         currentSkipVotes = 0;
                         currentSkipListeners = 0;
                         currentTrackSkipVoted = false;
@@ -1357,6 +1359,7 @@ public class MennicaRadioPlugin extends Plugin
                         if (!firstTrackRead)
                         {
                             trackOverlayVisibleUntil = System.currentTimeMillis() + 8000L;
+                            trackAnnouncementClanMessage = null;
                             if (config.trackTitleAnnouncementsEnabled())
                             {
                                 String chatMessage = "Aktualnie gramy: " + title;
