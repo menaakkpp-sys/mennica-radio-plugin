@@ -86,16 +86,16 @@ public interface MennicaRadioConfig extends Config
     enum TrackOverlayFontSize { Malenka, Wienksza, Niedurza, Durza }
 
     @ConfigItem(keyName = "trackOverlayTitleEnabled", name = "Pokazuj tytul aktualnego utworu w overlayu",
-        description = "Show or hide the current track title in the overlay.", section = radioSettings, position = 5)
+        description = "Show or hide the current track title in the overlay.", section = radioSettings, position = 6)
     default boolean trackOverlayTitleEnabled() { return true; }
 
     @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj Skip",
-        description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 6)
+        description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 7)
     default boolean trackOverlaySkipEnabled() { return true; }
 
     @ConfigItem(keyName = "trackOverlayFontSize", name = "Wielkosc czcionki",
         description = "Choose the current track title font size independently of the overlay height.",
-        section = radioSettings, position = 7)
+        section = radioSettings, position = 8)
     default TrackOverlayFontSize trackOverlayFontSize() { return TrackOverlayFontSize.Niedurza; }
 
     @ConfigItem(
