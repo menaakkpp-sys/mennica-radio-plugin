@@ -1206,6 +1206,20 @@ public class MennicaRadioPlugin extends Plugin
         clientThread.invoke(() -> {
             if (skipCountClanMessage == null)
             {
+                // Reuse the previous counter message if the plugin was restarted.
+                for (MessageNode node : client.getMessages())
+                {
+                    if (node.getType() == ChatMessageType.CLAN_MESSAGE
+                        && node.getValue() != null
+                        && node.getValue().startsWith("Radio Mennica: Skip "))
+                    {
+                        skipCountClanMessage = node;
+                        break;
+                    }
+                }
+            }
+            if (skipCountClanMessage == null)
+            {
                 skipCountClanMessage = client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", message, "");
             }
             else
