@@ -84,10 +84,8 @@ public interface MennicaRadioConfig extends Config
     }
 
     enum TrackOverlayFontSize { Malenka, Wienksza, Niedurza, Durza }
-
-    @ConfigItem(keyName = "trackOverlayTitleEnabled", name = "Pokazuj tytul aktualnego utworu w overlayu",
-        description = "Show or hide the current track title in the overlay.", section = radioSettings, position = 6)
-    default boolean trackOverlayTitleEnabled() { return true; }
+    enum TrackOverlayFontFamily { SansSerif, Serif, Monospaced, Dialog }
+    enum TrackOverlayProgressColor { Bialy, Zielony, Niebieski, Teczowy }
 
     @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj Skip",
         description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 7)
@@ -96,14 +94,24 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(keyName = "trackOverlayFontSize", name = "Wielkosc czcionki",
         description = "Choose the current track title font size independently of the overlay height.",
         section = radioSettings, position = 8)
-    default TrackOverlayFontSize trackOverlayFontSize() { return TrackOverlayFontSize.Niedurza; }
+    default TrackOverlayFontSize trackOverlayFontSize() { return TrackOverlayFontSize.Durza; }
+
+    @ConfigItem(keyName = "trackOverlayFontFamily", name = "Kroj czcionki",
+        description = "Choose the font family used for the current track title.",
+        section = radioSettings, position = 9)
+    default TrackOverlayFontFamily trackOverlayFontFamily() { return TrackOverlayFontFamily.SansSerif; }
+
+    @ConfigItem(keyName = "trackOverlayProgressColor", name = "Kolor wypelnienia",
+        description = "Choose the live playback progress fill color for the current track title.",
+        section = radioSettings, position = 10)
+    default TrackOverlayProgressColor trackOverlayProgressColor() { return TrackOverlayProgressColor.Zielony; }
 
     @ConfigItem(
         keyName = "connectToWebsite",
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",
         section = radioSettings,
-        position = 9
+        position = 11
     )
     default boolean connectToWebsite()
     {
