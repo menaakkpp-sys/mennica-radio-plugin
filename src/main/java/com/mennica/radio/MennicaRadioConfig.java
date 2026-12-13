@@ -83,9 +83,9 @@ public interface MennicaRadioConfig extends Config
         return true;
     }
 
-    enum TrackOverlayFontSize { Malenka, Wienksza, Niedurza, Durza }
-    enum TrackOverlayFontFamily { SansSerif, Serif, Monospaced, Dialog }
-    enum TrackOverlayProgressColor { Bialy, Zielony, Niebieski, Teczowy }
+    enum TrackOverlayFontSize { Maleńka, Wienksza, Niedurza, Durza }
+    enum TrackOverlayFontFamily { SansSerif, Serif, Monospaced, Dialog, RuneScape }
+    enum TrackOverlayProgressColor { Zolty, Zielony, Niebieski, Teczowy }
 
     @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj Skip",
         description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 7)
