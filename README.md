@@ -1,43 +1,39 @@
-# Mennica Radio
+# Radio Mennica
 
-RuneLite plugin that displays public radio announcements from the MENNICA OSRS clan website in the local RuneLite chatbox.
+Radio Mennica is a RuneLite plugin that connects Old School RuneScape players with the Radio Mennica website.
+
+The plugin has been tested in-game, and all implemented features have been confirmed to work.
 
 ## Features
 
-- Announces when the radio starts, reaches listener milestones, and becomes empty.
-- Displays messages locally through RuneLite's chat API. It never types or sends messages as the player's character.
-- Network polling is opt-in and disabled by default.
-- Uses RuneLite's injected OkHttp client and performs network requests asynchronously.
+- Display the currently playing track in the RuneLite overlay.
+- Show live playback progress by filling the track title with the selected color.
+- Customize the overlay font size, font family, and progress color.
+- Vote to skip the current track using the SKIP control.
+- Receive radio, listener, and Discord announcements in RuneLite chat.
+- Pair RuneLite with an active Radio Mennica browser session.
+- Open the Radio Mennica website from the plugin's chat context menu.
 
-## Setup
+The plugin does not play audio inside RuneLite. Audio playback takes place on the Radio Mennica website.
 
-1. Install a Java 11 JDK and IntelliJ IDEA.
-2. Open this repository as a Gradle project.
-3. In the plugin configuration, enter the MENNICA website base URL using HTTPS, without a trailing slash.
-4. Enable **Enable radio announcements**.
+## Website connection
 
-When enabled, the plugin requests `GET /api/radio/plugin/events?after=<event-id>` from the configured website every 15 seconds.
+Website: https://miednica.site
 
-Expected response format:
+The **MENNICA website URL** setting is empty by default. On a fresh installation, no website address is pre-filled in the RuneLite plugin settings. To connect, enter the website's HTTPS address without a trailing slash:
 
-```json
-{
-  "cursor": 42,
-  "events": [
-    {
-      "id": 43,
-      "message": "Ktoś rozkręca imprezkę!"
-    }
-  ]
-}
-```
+`https://miednica.site`
 
-The server-side endpoint must be deployed and available before announcements can be received. A first-time installation initializes its event cursor to the latest server event, so it does not replay old announcements.
+Then use **Connect to Mennica website** to pair RuneLite with the active radio session in your browser.
 
-## Privacy
+An active website session is required for SKIP votes to count. The website can remain open in a background browser tab. A single browser or browser profile is counted as one listener.
 
-When enabled, the plugin makes HTTPS requests to the configured MENNICA website. As with any HTTPS connection, that server receives the user's IP address. The plugin does not send RuneScape account credentials, character name, game state, or chat messages. The feature is disabled by default and requires explicit opt-in.
+## External communication and privacy
 
-## Development status
+The plugin communicates with the configured Radio Mennica website over HTTPS to retrieve the current track, playback progress, listener events, and announcements, and to support browser pairing and SKIP voting.
 
-The source project has been moved into this dedicated public repository. It still needs a successful Gradle build and in-client test before it is ready for a Plugin Hub submission.
+As with any HTTPS connection, the website server receives the connecting user's IP address. The plugin does not send RuneScape account credentials or the player's chat messages.
+
+## License
+
+This project is licensed under the BSD 2-Clause License.
