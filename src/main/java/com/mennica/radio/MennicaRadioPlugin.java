@@ -583,7 +583,7 @@ public class MennicaRadioPlugin extends Plugin
             String title = currentTrackTitle;
             boolean showTitle = config.trackTitleAnnouncementsEnabled() && title != null && !title.isEmpty();
             boolean showSkip = config.trackOverlaySkipEnabled() && !currentTrackSkipVoted;
-            boolean showSkipCount = config.skipCountOverlayEnabled();
+            boolean showSkipCount = config.skipCountOverlayEnabled()\n                && (currentSkipVotes > 0 || currentSkipListeners > 0);
             if (!pairedBrowserActive || (!showTitle && !showSkip && !showSkipCount))
             {
                 skipButton = new Rectangle();
@@ -1198,15 +1198,10 @@ public class MennicaRadioPlugin extends Plugin
 
     private void updateSkipCountClanChat()
     {
-        if (!config.enabled() || !config.skipCountClanChatEnabled() || currentVideoId.isEmpty())
-        {
-            return;
-        }
-        final String message = "Radio Mennica: Skip " + currentSkipVotes + "/" + currentSkipListeners;
         clientThread.invoke(() -> {
             if (skipCountClanMessage == null)
             {
-                // Reuse the previous counter message if the plugin was restarted.
+                // Find an earlier counter after a plugin restart.
                 for (MessageNode node : client.getMessages())
                 {
                     if (node.getType() == ChatMessageType.CLAN_MESSAGE
@@ -1218,16 +1213,32 @@ public class MennicaRadioPlugin extends Plugin
                     }
                 }
             }
-            if (skipCountClanMessage == null)
+
+            // Do not display an empty 0/0 counter or leave a stale count behind.
+            if (!config.enabled() || !config.skipCountClanChatEnabled()
+                || currentVideoId == null || currentVideoId.isEmpty()
+                || (currentSkipVotes == 0 && currentSkipListeners == 0))
             {
-                skipCountClanMessage = client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", message, "");
+                if (skipCountClanMessage != null)
+                {
+                    skipCountClanMessage.unlink();
+                    skipCountClanMessage = null;
+                    client.refreshChat();
+                }
+                return;
             }
-            else
+
+            String message = "Radio Mennica: Skip " + currentSkipVotes + "/" + currentSkipListeners;
+
+            // Recreate the single counter entry instead of mutating a CLAN_MESSAGE node.
+            // RuneLite reliably renders a newly-added clan message in the chatbox.
+            if (skipCountClanMessage != null)
             {
-                skipCountClanMessage.setValue(message);
-                skipCountClanMessage.setRuneLiteFormatMessage(null);
-                client.refreshChat();
+                skipCountClanMessage.unlink();
+                skipCountClanMessage = null;
             }
+            skipCountClanMessage = client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", message, "");
+            client.refreshChat();
         });
     }
 
