@@ -598,7 +598,7 @@ public class MennicaRadioPlugin extends Plugin
             int textWidth = 0;
             if (showTitle)
             {
-                g.setFont(graphics.getFont().deriveFont(getConfiguredFontFamily(), fontSize));
+                g.setFont(new java.awt.Font(getConfiguredFontFamily(), graphics.getFont().getStyle(), Math.round(fontSize)));
                 FontMetrics titleMetrics = g.getFontMetrics();
                 String fittedTitle = fitTitle(title, titleMetrics, titleMaxWidth);
                 int textY = (height - titleMetrics.getHeight()) / 2 + titleMetrics.getAscent();
