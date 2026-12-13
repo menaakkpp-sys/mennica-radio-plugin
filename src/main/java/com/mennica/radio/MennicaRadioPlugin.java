@@ -652,11 +652,11 @@ public class MennicaRadioPlugin extends Plugin
         {
             switch (config.trackOverlayFontSize())
             {
-                case Maleńka: return 8F;
-                case Wienksza: return 10F;
-                case Niedurza: return 12F;
+                case Malenka: return 12F;
+                case Wienksza: return 14F;
+                case Niedurza: return 16F;
                 case Durza:
-                default: return 14F;
+                default: return 18F;
             }
         }
 
@@ -682,7 +682,7 @@ public class MennicaRadioPlugin extends Plugin
         {
             switch (config.trackOverlayProgressColor())
             {
-                case Żółty:
+                case Zolty:
                     return new Color(255, 220, 70);
                 case Niebieski:
                     return new Color(90, 170, 255);
