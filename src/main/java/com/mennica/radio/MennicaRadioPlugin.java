@@ -583,7 +583,8 @@ public class MennicaRadioPlugin extends Plugin
             String title = currentTrackTitle;
             boolean showTitle = config.trackTitleAnnouncementsEnabled() && title != null && !title.isEmpty();
             boolean showSkip = config.trackOverlaySkipEnabled() && !currentTrackSkipVoted;
-            boolean showSkipCount = config.skipCountOverlayEnabled()\n                && (currentSkipVotes > 0 || currentSkipListeners > 0);
+            boolean showSkipCount = config.skipCountOverlayEnabled()
+                && (currentSkipVotes > 0 || currentSkipListeners > 0);
             if (!pairedBrowserActive || (!showTitle && !showSkip && !showSkipCount))
             {
                 skipButton = new Rectangle();
