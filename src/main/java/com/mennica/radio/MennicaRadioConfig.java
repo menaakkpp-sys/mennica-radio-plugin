@@ -36,6 +36,18 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "trackProgressOverlayEnabled",
+        name = "Pasek postepu utworu na zywo.",
+        description = "Fill the current track title with color according to live playback progress in the RuneLite overlay.",
+        section = radioSettings,
+        position = 5
+    )
+    default boolean trackProgressOverlayEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "discordAnnouncementsEnabled",
         name = "Discord announcements",
         description = "Show a notification in Private chat and Clan chat when a new Discord announcement is posted.",
@@ -76,7 +88,7 @@ public interface MennicaRadioConfig extends Config
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",
         section = radioSettings,
-        position = 5
+        position = 6
     )
     default boolean connectToWebsite()
     {
