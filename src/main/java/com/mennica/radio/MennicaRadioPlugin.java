@@ -1135,6 +1135,7 @@ public class MennicaRadioPlugin extends Plugin
             currentSkipVotes = 0;
             currentSkipListeners = 0;
             currentTrackSkipVoted = false;
+            updateTrackAnnouncementClanChat();
             return;
         }
         if (!skipStatusInFlight.compareAndSet(false, true))
@@ -1183,6 +1184,7 @@ public class MennicaRadioPlugin extends Plugin
                         currentSkipVotes = 0;
                         currentSkipListeners = 0;
                         currentTrackSkipVoted = false;
+                        updateTrackAnnouncementClanChat();
                         return;
                     }
                     int votes = payload.has("votes") ? payload.get("votes").getAsInt() : 0;
@@ -1216,7 +1218,7 @@ public class MennicaRadioPlugin extends Plugin
 
             String message = "Aktualnie gramy: " + currentTrackTitle;
             if (config.enabled() && config.skipCountEnabled()
-                && currentSkipListeners > 0 && currentSkipVotes > 0)
+                && (currentSkipListeners > 0 || currentSkipVotes > 0))
             {
                 message += " [Skip " + currentSkipVotes + "/" + currentSkipListeners + "]";
             }
@@ -1358,7 +1360,7 @@ public class MennicaRadioPlugin extends Plugin
                             {
                                 String chatMessage = "Aktualnie gramy: " + title;
                                 if (config.enabled() && config.skipCountEnabled()
-                                    && currentSkipListeners > 0 && currentSkipVotes > 0)
+                                    && (currentSkipListeners > 0 || currentSkipVotes > 0))
                                 {
                                     chatMessage += " [Skip " + currentSkipVotes + "/" + currentSkipListeners + "]";
                                 }
