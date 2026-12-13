@@ -95,7 +95,7 @@ public interface MennicaRadioConfig extends Config
         description = "Show the current SKIP vote count next to the SKIP button.", section = radioSettings, position = 8)
     default boolean skipCountOverlayEnabled() { return true; }
 
-    @ConfigItem(keyName = "skipCountClanChatEnabled", name = "Pokazuj liczbe glosow SKIP na Clan chacie",
+    @ConfigItem(keyName = "skipCountClanChatEnabled", name = "Pokazuj liczbe glosow skip na CC",
         description = "Keep one Clan chat message updated with the current SKIP vote count.", section = radioSettings, position = 9)
     default boolean skipCountClanChatEnabled() { return true; }
 
