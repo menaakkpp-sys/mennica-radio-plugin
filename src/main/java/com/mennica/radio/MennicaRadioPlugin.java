@@ -1132,10 +1132,11 @@ public class MennicaRadioPlugin extends Plugin
         if (!config.enabled() || pairingToken == null || pairingToken.isEmpty()
             || currentVideoId == null || currentVideoId.isEmpty() || currentTrackStartedAt <= 0L)
         {
+            boolean hadSkipCount = currentSkipVotes != 0 || currentSkipListeners != 0;
             currentSkipVotes = 0;
             currentSkipListeners = 0;
             currentTrackSkipVoted = false;
-            updateTrackAnnouncementClanChat();
+            if (hadSkipCount) updateTrackAnnouncementClanChat();
             return;
         }
         if (!skipStatusInFlight.compareAndSet(false, true))
@@ -1181,10 +1182,11 @@ public class MennicaRadioPlugin extends Plugin
                     if (payload == null || !requestedTrackKey.equals(currentVideoId + ":" + currentTrackStartedAt)) return;
                     if (!payload.has("active") || !payload.get("active").getAsBoolean())
                     {
+                        boolean hadSkipCount = currentSkipVotes != 0 || currentSkipListeners != 0;
                         currentSkipVotes = 0;
                         currentSkipListeners = 0;
                         currentTrackSkipVoted = false;
-                        updateTrackAnnouncementClanChat();
+                        if (hadSkipCount) updateTrackAnnouncementClanChat();
                         return;
                     }
                     int votes = payload.has("votes") ? payload.get("votes").getAsInt() : 0;
@@ -1339,7 +1341,6 @@ public class MennicaRadioPlugin extends Plugin
                         currentSkipVotes = 0;
                         currentSkipListeners = 0;
                         currentTrackSkipVoted = false;
-                        updateTrackAnnouncementClanChat();
                     }
 
                     if (lastTrackKey == null)
