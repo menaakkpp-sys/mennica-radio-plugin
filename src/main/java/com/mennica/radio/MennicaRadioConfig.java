@@ -103,7 +103,7 @@ public interface MennicaRadioConfig extends Config
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",
         section = radioSettings,
-        position = 6
+        position = 9
     )
     default boolean connectToWebsite()
     {
