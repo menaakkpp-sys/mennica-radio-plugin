@@ -36,7 +36,7 @@ import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.config.ConfigChanged;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.overlay.Overlay;
@@ -194,6 +194,7 @@ public class MennicaRadioPlugin extends Plugin
             notifyUser("Set the Mennica website HTTPS URL in plugin settings first.");
             return;
         }
+        final String serverBase = base;
 
         byte[] codeBytes = new byte[32];
         byte[] tokenBytes = new byte[32];
@@ -234,7 +235,7 @@ public class MennicaRadioPlugin extends Plugin
                     pendingPairCode = code;
                     pendingPairToken = token;
                     pendingPairStartedAt = System.currentTimeMillis();
-                    String pairUrl = base + "/?mennicaPair=" + code;
+                    String pairUrl = serverBase + "/?mennicaPair=" + code;
                     CompletableFuture.runAsync(() -> {
                         try
                         {
