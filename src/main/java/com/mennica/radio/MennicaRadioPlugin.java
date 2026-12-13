@@ -682,7 +682,7 @@ public class MennicaRadioPlugin extends Plugin
         {
             switch (config.trackOverlayProgressColor())
             {
-                case Zolty:
+                case Żółty:
                     return new Color(255, 220, 70);
                 case Niebieski:
                     return new Color(90, 170, 255);
