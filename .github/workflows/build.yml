@@ -1,9 +1,12 @@
-name: Build
+name: Build and publish Radio Mennica
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -22,3 +25,25 @@ jobs:
           gradle-version: "8.7"
       - name: Compile and test
         run: gradle clean build
+      - name: Verify plugin JAR
+        run: test -s build/libs/mennica-radio.jar
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: radio-mennica
+          path: build/libs/mennica-radio.jar
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Radio Mennica - build ${{ github.run_number }}
+          body: |
+            Automatyczna kompilacja pluginu Radio Mennica z gałęzi main.
+            Commit: ${{ github.sha }}
+          files: build/libs/mennica-radio.jar
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
