@@ -5,12 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -34,8 +33,20 @@ jobs:
           path: build/libs/mennica-radio.jar
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download plugin JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: radio-mennica
+          path: dist
       - name: Publish GitHub release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -43,7 +54,7 @@ jobs:
           body: |
             Automatyczna kompilacja pluginu Radio Mennica z gałęzi main.
             Commit: ${{ github.sha }}
-          files: build/libs/mennica-radio.jar
+          files: dist/mennica-radio.jar
           fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: true
