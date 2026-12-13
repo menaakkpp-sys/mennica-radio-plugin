@@ -87,11 +87,13 @@ public class MennicaRadioPlugin extends Plugin
     private volatile String lastTrackKey = null;
     private final AtomicBoolean trackRequestInFlight = new AtomicBoolean(false);
     private volatile String pairingToken = "";
+    private volatile boolean pairedBrowserActive = false;
     private volatile String pendingPairCode = null;
     private volatile String pendingPairToken = null;
     private volatile long pendingPairStartedAt = 0L;
     private final AtomicBoolean pairRequestInFlight = new AtomicBoolean(false);
     private final AtomicBoolean pairStatusInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean browserStatusInFlight = new AtomicBoolean(false);
     private final AtomicBoolean skipRequestInFlight = new AtomicBoolean(false);
     private volatile String currentTrackTitle = "";
     private volatile String currentVideoId = "";
@@ -113,13 +115,42 @@ public class MennicaRadioPlugin extends Plugin
         overlayManager.add(trackOverlay);
         overlayMouseListener = new MouseAdapter()
         {
+            private boolean skipMousePressed;
+
+            @Override
+            public MouseEvent mousePressed(MouseEvent event)
+            {
+                if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
+                {
+                    skipMousePressed = true;
+                    event.consume();
+                }
+                return event;
+            }
+
+            @Override
+            public MouseEvent mouseReleased(MouseEvent event)
+            {
+                if (skipMousePressed)
+                {
+                    event.consume();
+                    boolean activate = event.getButton() == MouseEvent.BUTTON1
+                        && trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint());
+                    skipMousePressed = false;
+                    if (activate)
+                    {
+                        clientThread.invoke(MennicaRadioPlugin.this::submitSkipVote);
+                    }
+                }
+                return event;
+            }
+
             @Override
             public MouseEvent mouseClicked(MouseEvent event)
             {
                 if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
                 {
                     event.consume();
-                    clientThread.invoke(MennicaRadioPlugin.this::submitSkipVote);
                 }
                 return event;
             }
@@ -139,6 +170,7 @@ public class MennicaRadioPlugin extends Plugin
         scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::pollPairedBrowserStatus, 2L, 2L, TimeUnit.SECONDS);
     }
 
     @Override
@@ -344,11 +376,78 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    private void pollPairedBrowserStatus()
+    {
+        if (!config.enabled() || pairingToken == null || pairingToken.isEmpty())
+        {
+            pairedBrowserActive = false;
+            return;
+        }
+        if (!browserStatusInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://") || base.length() > 200)
+        {
+            pairedBrowserActive = false;
+            browserStatusInFlight.set(false);
+            return;
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("token", pairingToken);
+        Request request = new Request.Builder()
+            .url(base + "/api/radio/plugin/status")
+            .header("Accept", "application/json")
+            .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
+            .build();
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                pairedBrowserActive = false;
+                browserStatusInFlight.set(false);
+                log.debug("MENNICA Radio paired browser status request failed", exception);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (!closeable.isSuccessful() || closeable.body() == null)
+                    {
+                        pairedBrowserActive = false;
+                        return;
+                    }
+                    JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    pairedBrowserActive = payload != null
+                        && payload.has("paired") && payload.get("paired").getAsBoolean()
+                        && payload.has("active") && payload.get("active").getAsBoolean()
+                        && !currentVideoId.isEmpty();
+                }
+                catch (RuntimeException exception)
+                {
+                    pairedBrowserActive = false;
+                    log.debug("Invalid MENNICA Radio paired browser status response", exception);
+                }
+                finally
+                {
+                    browserStatusInFlight.set(false);
+                }
+            }
+        });
+    }
+
     private void submitSkipVote()
     {
-        if (pairingToken == null || pairingToken.isEmpty())
+        if (pairingToken == null || pairingToken.isEmpty() || !pairedBrowserActive)
         {
-            notifyUser("Connect RuneLite to the Mennica website before voting.");
             return;
         }
         if (currentVideoId == null || currentVideoId.isEmpty() || currentTrackStartedAt <= 0L
@@ -468,7 +567,7 @@ public class MennicaRadioPlugin extends Plugin
         public Dimension render(Graphics2D graphics)
         {
             String title = currentTrackTitle;
-            if (title == null || title.isEmpty() || System.currentTimeMillis() > trackOverlayVisibleUntil)
+            if (!pairedBrowserActive || title == null || title.isEmpty())
             {
                 skipButton = new Rectangle();
                 return null;
@@ -489,7 +588,7 @@ public class MennicaRadioPlugin extends Plugin
             g.setColor(Color.WHITE);
             g.drawString(title, padding, (height - metrics.getHeight()) / 2 + metrics.getAscent());
 
-            boolean enabled = pairingToken != null && !pairingToken.isEmpty();
+            boolean enabled = pairedBrowserActive && pairingToken != null && !pairingToken.isEmpty();
             g.setColor(enabled ? new Color(255, 255, 255, 35) : new Color(120, 120, 120, 25));
             g.fillRoundRect(buttonX, 4, buttonWidth, height - 8, 5, 5);
             g.setColor(enabled ? Color.WHITE : new Color(190, 190, 190));
@@ -505,7 +604,7 @@ public class MennicaRadioPlugin extends Plugin
 
         private boolean isSkipButtonAt(java.awt.Point point)
         {
-            return pairingToken != null && !pairingToken.isEmpty() && skipButton.contains(point);
+            return pairedBrowserActive && pairingToken != null && !pairingToken.isEmpty() && skipButton.contains(point);
         }
     }
 
@@ -959,16 +1058,17 @@ public class MennicaRadioPlugin extends Plugin
                         return;
                     }
 
+                    currentTrackTitle = title;
+                    currentVideoId = videoId;
+                    currentTrackStartedAt = payload.has("startedAt") ? payload.get("startedAt").getAsLong() : 0L;
+
                     if (lastTrackKey == null)
                     {
-                        // Do not announce the track already playing when the plugin starts or the option is enabled.
+                        // Initialize the overlay from the track already playing without announcing it.
                         lastTrackKey = trackKey;
                         return;
                     }
 
-                    currentTrackTitle = title;
-                    currentVideoId = videoId;
-                    currentTrackStartedAt = payload.has("startedAt") ? payload.get("startedAt").getAsLong() : 0L;
                     if (!trackKey.equals(lastTrackKey))
                     {
                         boolean firstTrackRead = lastTrackKey == null;
@@ -1016,9 +1116,6 @@ public class MennicaRadioPlugin extends Plugin
                     .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
             }
 
-            client.setMenuEntries(Arrays.stream(client.getMenuEntries())
-                .filter(menuEntry -> OPEN_WEBSITE_OPTION.equals(menuEntry.getOption()))
-                .toArray(net.runelite.api.MenuEntry[]::new));
             return;
         }
 
