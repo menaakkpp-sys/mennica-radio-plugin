@@ -91,6 +91,14 @@ public interface MennicaRadioConfig extends Config
         description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 7)
     default boolean trackOverlaySkipEnabled() { return true; }
 
+    @ConfigItem(keyName = "skipCountOverlayEnabled", name = "Pokazuj liczbe glosow SKIP w overlayu",
+        description = "Show the current SKIP vote count next to the SKIP button.", section = radioSettings, position = 10)
+    default boolean skipCountOverlayEnabled() { return true; }
+
+    @ConfigItem(keyName = "skipCountClanChatEnabled", name = "Pokazuj liczbe glosow SKIP na Clan chacie",
+        description = "Keep one Clan chat message updated with the current SKIP vote count.", section = radioSettings, position = 11)
+    default boolean skipCountClanChatEnabled() { return true; }
+
     @ConfigItem(keyName = "trackOverlayFontSize", name = "Wielkosc czcionki",
         description = "Choose the current track title font size independently of the overlay height.",
         section = radioSettings, position = 8)
