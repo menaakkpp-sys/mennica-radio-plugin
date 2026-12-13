@@ -37,7 +37,7 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "trackProgressOverlayEnabled",
-        name = "Pasek postepu utworu na zywo.",
+        name = "Pokazuj pasek postepu na zywo",
         description = "Fill the current track title with color according to live playback progress in the RuneLite overlay.",
         section = radioSettings,
         position = 5
@@ -85,9 +85,18 @@ public interface MennicaRadioConfig extends Config
 
     enum TrackOverlayFontSize { Malenka, Wienksza, Niedurza, Durza }
     enum TrackOverlayFontFamily { SansSerif, Serif, Monospaced, Dialog, RuneScape }
-    enum TrackOverlayProgressColor { Zolty, Zielony, Niebieski, Teczowy }
+    enum TrackOverlayProgressColor
+    {
+        Zolty, Zielony, Niebieski, Teczowy;
 
-    @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj Skip",
+        @Override
+        public String toString()
+        {
+            return this == Teczowy ? "pedalski" : name();
+        }
+    }
+
+    @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj przycisk skip",
         description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 7)
     default boolean trackOverlaySkipEnabled() { return true; }
 
