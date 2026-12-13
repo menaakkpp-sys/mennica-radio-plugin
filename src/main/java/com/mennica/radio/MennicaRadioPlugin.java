@@ -32,6 +32,7 @@ import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.MessageNode;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.gameval.InterfaceID;
@@ -603,30 +604,8 @@ public class MennicaRadioPlugin extends Plugin
             int height = Math.max(42, bounds.height);
             if (!pairedBrowserActive)
             {
+                // Keep the reserved overlay size, but do not display a pairing prompt.
                 skipButton = new Rectangle();
-                Graphics2D messageGraphics = (Graphics2D) graphics.create();
-                String firstLine = "Radio Mennica > Connect to Mennica Website";
-                String secondLine = "> Wlacz radio by sparowac!";
-                float messageFontSize = 10F;
-                messageGraphics.setFont(graphics.getFont().deriveFont(messageFontSize));
-                FontMetrics messageMetrics = messageGraphics.getFontMetrics();
-                while (messageFontSize > 6F
-                    && (messageMetrics.stringWidth(firstLine) > width - 8
-                    || messageMetrics.stringWidth(secondLine) > width - 8))
-                {
-                    messageFontSize -= 0.5F;
-                    messageGraphics.setFont(graphics.getFont().deriveFont(messageFontSize));
-                    messageMetrics = messageGraphics.getFontMetrics();
-                }
-                messageGraphics.setColor(new Color(225, 225, 225));
-                int lineHeight = messageMetrics.getHeight();
-                int firstY = Math.max(messageMetrics.getAscent(),
-                    (height - lineHeight * 2) / 2 + messageMetrics.getAscent());
-                messageGraphics.drawString(firstLine,
-                    Math.max(4, (width - messageMetrics.stringWidth(firstLine)) / 2), firstY);
-                messageGraphics.drawString(secondLine,
-                    Math.max(4, (width - messageMetrics.stringWidth(secondLine)) / 2), firstY + lineHeight);
-                messageGraphics.dispose();
                 return new Dimension(width, height);
             }
             if (!showTitle && !showSkip && !showSkipCount)
@@ -885,9 +864,9 @@ public class MennicaRadioPlugin extends Plugin
                             {
                                 client.addChatMessage(ChatMessageType.PUBLICCHAT, CHAT_SENDER, chatMessage, null);
                             }
-                            if (config.privateChatEnabled())
+                            if (config.privateChatEnabled() && !isFirstListenerAnnouncement(chatMessage))
                             {
-                                client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, FIRST_LISTENER_MESSAGE, null);
+                                client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
                             }
                             if (config.clanChatEnabled())
                             {
@@ -1007,12 +986,12 @@ public class MennicaRadioPlugin extends Plugin
                         if (!chatMessage.isEmpty())
                         {
                             // The first listener gets a short Clan message and a longer private invite.
-                            if ("Ktos rozkreca imprezke na Miednicy! Kliknij na mnie ppm i wbijaj sluchac razem!".equals(chatMessage))
+                            if (isFirstListenerAnnouncement(chatMessage))
                             {
                                 clientThread.invoke(() -> {
                                     if (config.privateChatEnabled())
                                     {
-                                        client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
+                                        client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, FIRST_LISTENER_MESSAGE, null);
                                     }
                                     if (config.clanChatEnabled())
                                     {
@@ -1387,7 +1366,7 @@ public class MennicaRadioPlugin extends Plugin
                     if (lastTrackKey == null)
                     {
                         // Announce the first song added after an observed empty queue.
-                        boolean announceFirstAfterEmptyQueue = observedEmptyQueue;
+                        boolean announceFirstAfterEmptyQueue = true;
                         observedEmptyQueue = false;
                         lastTrackKey = trackKey;
                         if (announceFirstAfterEmptyQueue)
@@ -1460,7 +1439,14 @@ public class MennicaRadioPlugin extends Plugin
         {
             if ("Report".equals(event.getOption()))
             {
-                String option = isFirstListenerPrivateMessage(groupId, childId)
+                boolean firstListenerMessage = isFirstListenerPrivateMessage(groupId, childId);
+                if (firstListenerMessage)
+                {
+                    // Replace the entire context menu for this one message.
+                    client.setMenuEntries(new MenuEntry[0]);
+                }
+
+                String option = firstListenerMessage
                     ? FIRST_LISTENER_WEBSITE_OPTION : OPEN_WEBSITE_OPTION;
                 client.createMenuEntry(1)
                     .setOption(option)
@@ -1540,6 +1526,11 @@ public class MennicaRadioPlugin extends Plugin
         {
             log.warn("Could not open the MENNICA website", exception);
         }
+    }
+
+    private static boolean isFirstListenerAnnouncement(String message)
+    {
+        return message != null && message.startsWith("Ktos rozkreca imprezke na Miednicy");
     }
 
     private static String toRuneLiteText(String message)

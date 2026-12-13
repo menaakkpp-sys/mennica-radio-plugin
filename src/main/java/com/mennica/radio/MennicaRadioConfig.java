@@ -92,7 +92,7 @@ public interface MennicaRadioConfig extends Config
         @Override
         public String toString()
         {
-            return this == Teczowy ? "pedalski" : name();
+            return this == Teczowy ? "Pedalski" : name();
         }
     }
 
