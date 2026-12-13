@@ -35,6 +35,7 @@ import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.MessageNode;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.MenuOpened;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetUtil;
@@ -1439,17 +1440,8 @@ public class MennicaRadioPlugin extends Plugin
         {
             if ("Report".equals(event.getOption()))
             {
-                boolean firstListenerMessage = isFirstListenerPrivateMessage(groupId, childId);
-                if (firstListenerMessage)
-                {
-                    // Replace the entire context menu for this one message.
-                    client.setMenuEntries(new MenuEntry[0]);
-                }
-
-                String option = firstListenerMessage
-                    ? FIRST_LISTENER_WEBSITE_OPTION : OPEN_WEBSITE_OPTION;
                 client.createMenuEntry(1)
-                    .setOption(option)
+                    .setOption(OPEN_WEBSITE_OPTION)
                     .setTarget("")
                     .setType(MenuAction.RUNELITE)
                     .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
@@ -1487,6 +1479,37 @@ public class MennicaRadioPlugin extends Plugin
             .setTarget("")
             .setType(MenuAction.RUNELITE)
             .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
+    }
+
+    @Subscribe
+    public void onMenuOpened(MenuOpened event)
+    {
+        MenuEntry[] entries = event.getMenuEntries();
+        if (entries == null)
+        {
+            return;
+        }
+
+        for (MenuEntry entry : entries)
+        {
+            if (entry == null || !CHAT_SENDER.equals(Text.removeTags(entry.getTarget())))
+            {
+                continue;
+            }
+
+            int groupId = WidgetUtil.componentToInterface(entry.getParam1());
+            int childId = WidgetUtil.componentToId(entry.getParam1());
+            if (groupId == InterfaceID.PM_CHAT && isFirstListenerPrivateMessage(groupId, childId))
+            {
+                MenuEntry openMennica = client.createMenuEntry(-1)
+                    .setOption(FIRST_LISTENER_WEBSITE_OPTION)
+                    .setTarget("")
+                    .setType(MenuAction.RUNELITE)
+                    .onClick(menuEntry -> CompletableFuture.runAsync(this::openWebsite));
+                client.setMenuEntries(new MenuEntry[] { openMennica });
+                return;
+            }
+        }
     }
 
     private boolean isFirstListenerPrivateMessage(int groupId, int childId)
