@@ -42,6 +42,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
+import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -598,7 +599,7 @@ public class MennicaRadioPlugin extends Plugin
             int textWidth = 0;
             if (showTitle)
             {
-                g.setFont(new java.awt.Font(getConfiguredFontFamily(), graphics.getFont().getStyle(), Math.round(fontSize)));
+                g.setFont(getConfiguredFont(graphics.getFont().getStyle(), fontSize));
                 FontMetrics titleMetrics = g.getFontMetrics();
                 String fittedTitle = fitTitle(title, titleMetrics, titleMaxWidth);
                 int textY = (height - titleMetrics.getHeight()) / 2 + titleMetrics.getAscent();
@@ -651,23 +652,29 @@ public class MennicaRadioPlugin extends Plugin
         {
             switch (config.trackOverlayFontSize())
             {
-                case Malenka: return 14F;
-                case Wienksza: return 16F;
-                case Niedurza: return 20F;
+                case Maleńka: return 8F;
+                case Wienksza: return 10F;
+                case Niedurza: return 12F;
                 case Durza:
-                default: return 18F;
+                default: return 14F;
             }
         }
 
-        private String getConfiguredFontFamily()
+        private java.awt.Font getConfiguredFont(int style, float size)
         {
             switch (config.trackOverlayFontFamily())
             {
-                case Serif: return java.awt.Font.SERIF;
-                case Monospaced: return java.awt.Font.MONOSPACED;
-                case Dialog: return java.awt.Font.DIALOG_INPUT;
+                case RuneScape:
+                    return FontManager.getRunescapeFont().deriveFont(style, size);
+                case Serif:
+                    return new java.awt.Font(java.awt.Font.SERIF, style, 12).deriveFont(size);
+                case Monospaced:
+                    return new java.awt.Font(java.awt.Font.MONOSPACED, style, 12).deriveFont(size);
+                case Dialog:
+                    return new java.awt.Font(java.awt.Font.DIALOG_INPUT, style, 12).deriveFont(size);
                 case SansSerif:
-                default: return java.awt.Font.SANS_SERIF;
+                default:
+                    return new java.awt.Font(java.awt.Font.SANS_SERIF, style, 12).deriveFont(size);
             }
         }
 
@@ -675,8 +682,8 @@ public class MennicaRadioPlugin extends Plugin
         {
             switch (config.trackOverlayProgressColor())
             {
-                case Bialy:
-                    return Color.WHITE;
+                case Żółty:
+                    return new Color(255, 220, 70);
                 case Niebieski:
                     return new Color(90, 170, 255);
                 case Teczowy:
