@@ -71,6 +71,9 @@ public class MennicaRadioPlugin extends Plugin
     private static final long POLL_INTERVAL_SECONDS = 15L;
     private static final String CHAT_SENDER = "Radio Mennica";
     private static final String OPEN_WEBSITE_OPTION = "~Otworz strone Mennicy~";
+    private static final String FIRST_LISTENER_WEBSITE_OPTION = "Otworz Mennice";
+    private static final String FIRST_LISTENER_MESSAGE =
+        "Ktos rozkreca imprezke na Miednicy! PPM > Otworz Mennice!";
     private static final String WEBSITE_URL = "https://miednica.site";
 
     @Inject private Client client;
@@ -90,6 +93,7 @@ public class MennicaRadioPlugin extends Plugin
     private volatile long lastDiscordEventId = -1L;
     private final AtomicBoolean discordRequestInFlight = new AtomicBoolean(false);
     private volatile String lastTrackKey = null;
+    private volatile boolean observedEmptyQueue = false;
     private final AtomicBoolean trackRequestInFlight = new AtomicBoolean(false);
     private volatile String pairingToken = "";
     private volatile boolean pairedBrowserActive = false;
@@ -594,14 +598,42 @@ public class MennicaRadioPlugin extends Plugin
             boolean showSkip = config.trackOverlaySkipEnabled() && !currentTrackSkipVoted;
             boolean showSkipCount = config.skipCountEnabled()
                 && (currentSkipVotes > 0 || currentSkipListeners > 0);
-            if (!pairedBrowserActive || (!showTitle && !showSkip && !showSkipCount))
+            Rectangle bounds = getBounds();
+            int width = Math.max(220, bounds.width);
+            int height = Math.max(42, bounds.height);
+            if (!pairedBrowserActive)
+            {
+                skipButton = new Rectangle();
+                Graphics2D messageGraphics = (Graphics2D) graphics.create();
+                String firstLine = "Radio Mennica > Connect to Mennica Website";
+                String secondLine = "> Wlacz radio by sparowac!";
+                float messageFontSize = 10F;
+                messageGraphics.setFont(graphics.getFont().deriveFont(messageFontSize));
+                FontMetrics messageMetrics = messageGraphics.getFontMetrics();
+                while (messageFontSize > 6F
+                    && (messageMetrics.stringWidth(firstLine) > width - 8
+                    || messageMetrics.stringWidth(secondLine) > width - 8))
+                {
+                    messageFontSize -= 0.5F;
+                    messageGraphics.setFont(graphics.getFont().deriveFont(messageFontSize));
+                    messageMetrics = messageGraphics.getFontMetrics();
+                }
+                messageGraphics.setColor(new Color(225, 225, 225));
+                int lineHeight = messageMetrics.getHeight();
+                int firstY = Math.max(messageMetrics.getAscent(),
+                    (height - lineHeight * 2) / 2 + messageMetrics.getAscent());
+                messageGraphics.drawString(firstLine,
+                    Math.max(4, (width - messageMetrics.stringWidth(firstLine)) / 2), firstY);
+                messageGraphics.drawString(secondLine,
+                    Math.max(4, (width - messageMetrics.stringWidth(secondLine)) / 2), firstY + lineHeight);
+                messageGraphics.dispose();
+                return new Dimension(width, height);
+            }
+            if (!showTitle && !showSkip && !showSkipCount)
             {
                 skipButton = new Rectangle();
                 return null;
             }
-            Rectangle bounds = getBounds();
-            int width = Math.max(220, bounds.width);
-            int height = Math.max(42, bounds.height);
             int padding = 2;
             int gap = 4;
             float fontSize = getConfiguredTitleFontSize();
@@ -855,7 +887,7 @@ public class MennicaRadioPlugin extends Plugin
                             }
                             if (config.privateChatEnabled())
                             {
-                                client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
+                                client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, FIRST_LISTENER_MESSAGE, null);
                             }
                             if (config.clanChatEnabled())
                             {
@@ -1235,6 +1267,7 @@ public class MennicaRadioPlugin extends Plugin
         if (!config.enabled())
         {
             lastTrackKey = null;
+            observedEmptyQueue = false;
             currentTrackTitle = "";
             currentVideoId = "";
             currentTrackStartedAt = 0L;
@@ -1297,9 +1330,14 @@ public class MennicaRadioPlugin extends Plugin
                     }
 
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
-                    if (payload == null || !payload.has("videoId") || payload.get("videoId").isJsonNull()
+                    if (payload == null)
+                    {
+                        return;
+                    }
+                    if (!payload.has("videoId") || payload.get("videoId").isJsonNull()
                         || !payload.has("title") || payload.get("title").isJsonNull())
                     {
+                        observedEmptyQueue = true;
                         lastTrackKey = null;
                         currentTrackTitle = "";
                         currentVideoId = "";
@@ -1322,7 +1360,8 @@ public class MennicaRadioPlugin extends Plugin
 
                     if (videoId.isEmpty() || title.isEmpty())
                     {
-                        lastTrackKey = trackKey;
+                        observedEmptyQueue = true;
+                        lastTrackKey = null;
                         return;
                     }
 
@@ -1347,8 +1386,28 @@ public class MennicaRadioPlugin extends Plugin
 
                     if (lastTrackKey == null)
                     {
-                        // Initialize the overlay from the track already playing without announcing it.
+                        // Announce the first song added after an observed empty queue.
+                        boolean announceFirstAfterEmptyQueue = observedEmptyQueue;
+                        observedEmptyQueue = false;
                         lastTrackKey = trackKey;
+                        if (announceFirstAfterEmptyQueue)
+                        {
+                            trackOverlayVisibleUntil = System.currentTimeMillis() + 8000L;
+                            if (config.trackTitleAnnouncementsEnabled())
+                            {
+                                String chatMessage = "Aktualnie gramy: " + title;
+                                if (config.enabled() && config.skipCountEnabled()
+                                    && (currentSkipListeners > 0 || currentSkipVotes > 0))
+                                {
+                                    chatMessage += " [Skip " + currentSkipVotes + "/" + currentSkipListeners + "]";
+                                }
+                                final String announcement = chatMessage;
+                                clientThread.invoke(() -> {
+                                    trackAnnouncementClanMessage = client.addChatMessage(
+                                        ChatMessageType.CLAN_MESSAGE, "", announcement, "");
+                                });
+                            }
+                        }
                         return;
                     }
 
@@ -1401,8 +1460,10 @@ public class MennicaRadioPlugin extends Plugin
         {
             if ("Report".equals(event.getOption()))
             {
+                String option = isFirstListenerPrivateMessage(groupId, childId)
+                    ? FIRST_LISTENER_WEBSITE_OPTION : OPEN_WEBSITE_OPTION;
                 client.createMenuEntry(1)
-                    .setOption(OPEN_WEBSITE_OPTION)
+                    .setOption(option)
                     .setTarget("")
                     .setType(MenuAction.RUNELITE)
                     .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
@@ -1440,6 +1501,33 @@ public class MennicaRadioPlugin extends Plugin
             .setTarget("")
             .setType(MenuAction.RUNELITE)
             .onClick(entry -> CompletableFuture.runAsync(this::openWebsite));
+    }
+
+    private boolean isFirstListenerPrivateMessage(int groupId, int childId)
+    {
+        Widget senderWidget = client.getWidget(groupId, childId);
+        if (senderWidget == null)
+        {
+            return false;
+        }
+        if (FIRST_LISTENER_MESSAGE.equals(Text.removeTags(senderWidget.getText())))
+        {
+            return true;
+        }
+
+        Widget parent = senderWidget.getParent();
+        if (parent == null || parent.getChildren() == null)
+        {
+            return false;
+        }
+        for (Widget child : parent.getChildren())
+        {
+            if (child != null && FIRST_LISTENER_MESSAGE.equals(Text.removeTags(child.getText())))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void openWebsite()
