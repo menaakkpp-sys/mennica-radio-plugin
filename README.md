@@ -1,6 +1,6 @@
 # Radio Mennica
 
-Radio Mennica is a RuneLite plugin that connects Old School RuneScape players with the radio service.
+Radio Mennica is a RuneLite plugin created for the Mennica clan. However, everyone is welcome to use it and enjoy listening to music together.
 
 The plugin has been tested in-game, and all implemented features have been confirmed to work.
 
