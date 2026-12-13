@@ -32,6 +32,7 @@ import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.MenuAction;
+import net.runelite.api.MessageNode;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
@@ -99,6 +100,12 @@ public class MennicaRadioPlugin extends Plugin
     private final AtomicBoolean pairStatusInFlight = new AtomicBoolean(false);
     private final AtomicBoolean browserStatusInFlight = new AtomicBoolean(false);
     private final AtomicBoolean skipRequestInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean skipStatusInFlight = new AtomicBoolean(false);
+    private volatile int currentSkipVotes = 0;
+    private volatile int currentSkipListeners = 0;
+    private volatile boolean currentTrackSkipVoted = false;
+    private volatile String skipStatusTrackKey = null;
+    private volatile MessageNode skipCountClanMessage = null;
     private volatile String currentTrackTitle = "";
     private volatile String currentVideoId = "";
     private volatile long currentTrackStartedAt = 0L;
@@ -174,6 +181,8 @@ public class MennicaRadioPlugin extends Plugin
         scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 2L,
+            2L, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::pollSkipStatusIfEnabled, 3L,
             2L, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -509,6 +518,10 @@ public class MennicaRadioPlugin extends Plugin
                         int votes = payload.has("votes") ? payload.get("votes").getAsInt() : 0;
                         int listeners = payload.has("listeners") ? payload.get("listeners").getAsInt() : 0;
                         boolean skipped = payload.has("skipped") && payload.get("skipped").getAsBoolean();
+                        currentSkipVotes = votes;
+                        currentSkipListeners = listeners;
+                        currentTrackSkipVoted = true;
+                        updateSkipCountClanChat();
                         notifyUser(skipped ? "All listeners voted. Skipping track." : "SKIP vote: " + votes + "/" + listeners);
                     }
                 }
@@ -562,22 +575,23 @@ public class MennicaRadioPlugin extends Plugin
             setMovable(true);
             setResizable(true);
             setPreferredSize(new Dimension(320, 42));
-            setMinimumSize(1);
+            setMinimumSize(42);
         }
         @Override
         public Dimension render(Graphics2D graphics)
         {
             String title = currentTrackTitle;
             boolean showTitle = config.trackTitleAnnouncementsEnabled() && title != null && !title.isEmpty();
-            boolean showSkip = config.trackOverlaySkipEnabled();
-            if (!pairedBrowserActive || (!showTitle && !showSkip))
+            boolean showSkip = config.trackOverlaySkipEnabled() && !currentTrackSkipVoted;
+            boolean showSkipCount = config.skipCountOverlayEnabled();
+            if (!pairedBrowserActive || (!showTitle && !showSkip && !showSkipCount))
             {
                 skipButton = new Rectangle();
                 return null;
             }
             Rectangle bounds = getBounds();
-            int width = Math.max(1, bounds.width);
-            int height = Math.max(32, bounds.height);
+            int width = Math.max(220, bounds.width);
+            int height = Math.max(42, bounds.height);
             int padding = 2;
             int gap = 4;
             float fontSize = getConfiguredTitleFontSize();
@@ -588,7 +602,14 @@ public class MennicaRadioPlugin extends Plugin
             FontMetrics buttonMetrics = g.getFontMetrics();
             int buttonWidth = buttonMetrics.stringWidth(label) + 10;
             int buttonHeight = Math.max(18, Math.min(height - padding * 2, buttonMetrics.getHeight() + 6));
-            int titleMaxWidth = Math.max(0, width - padding * 2 - (showSkip ? buttonWidth + (showTitle ? gap : 0) : 0));
+            String skipCountText = currentSkipVotes + "/" + currentSkipListeners;
+            g.setFont(graphics.getFont().deriveFont(buttonFontSize));
+            FontMetrics countMetrics = g.getFontMetrics();
+            int countWidth = showSkipCount ? countMetrics.stringWidth(skipCountText) : 0;
+            int countGap = showSkipCount && (showSkip || showTitle) ? gap : 0;
+            int titleMaxWidth = Math.max(0, width - padding * 2
+                - (showSkip ? buttonWidth + (showTitle ? gap : 0) : 0)
+                - (showSkipCount ? countWidth + countGap + (showSkip ? gap : 0) : 0));
             int textWidth = 0;
             if (showTitle)
             {
@@ -637,6 +658,15 @@ public class MennicaRadioPlugin extends Plugin
             else
             {
                 skipButton = new Rectangle();
+            }
+            if (showSkipCount)
+            {
+                int countX = padding + (showTitle ? textWidth + (textWidth > 0 ? gap : 0) : 0)
+                    + (showSkip ? buttonWidth + gap : 0);
+                g.setFont(graphics.getFont().deriveFont(buttonFontSize));
+                g.setColor(new Color(220, 220, 220));
+                g.drawString(skipCountText, countX,
+                    (height - countMetrics.getHeight()) / 2 + countMetrics.getAscent());
             }
             g.dispose();
             return new Dimension(width, height);
@@ -710,7 +740,7 @@ public class MennicaRadioPlugin extends Plugin
         }
         private boolean isSkipButtonAt(java.awt.Point point)
         {
-            return pairedBrowserActive && config.trackOverlaySkipEnabled()
+            return pairedBrowserActive && config.trackOverlaySkipEnabled() && !currentTrackSkipVoted
                 && pairingToken != null && !pairingToken.isEmpty() && skipButton.contains(point);
         }
     }
@@ -1087,6 +1117,106 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    private void pollSkipStatusIfEnabled()
+    {
+        if (!config.enabled() || pairingToken == null || pairingToken.isEmpty()
+            || currentVideoId == null || currentVideoId.isEmpty() || currentTrackStartedAt <= 0L)
+        {
+            currentSkipVotes = 0;
+            currentSkipListeners = 0;
+            currentTrackSkipVoted = false;
+            return;
+        }
+        if (!skipStatusInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://") || base.length() > 200)
+        {
+            skipStatusInFlight.set(false);
+            return;
+        }
+        final String requestedTrackKey = currentVideoId + ":" + currentTrackStartedAt;
+        JsonObject body = new JsonObject();
+        body.addProperty("token", pairingToken);
+        body.addProperty("videoId", currentVideoId);
+        body.addProperty("startedAt", currentTrackStartedAt);
+        Request request = new Request.Builder()
+            .url(base + "/api/radio/plugin/skip-status")
+            .header("Accept", "application/json")
+            .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
+            .build();
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                skipStatusInFlight.set(false);
+                log.debug("MENNICA Radio SKIP status request failed", exception);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (!closeable.isSuccessful() || closeable.body() == null) return;
+                    JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (payload == null || !requestedTrackKey.equals(currentVideoId + ":" + currentTrackStartedAt)) return;
+                    if (!payload.has("active") || !payload.get("active").getAsBoolean())
+                    {
+                        currentSkipVotes = 0;
+                        currentSkipListeners = 0;
+                        currentTrackSkipVoted = false;
+                        return;
+                    }
+                    int votes = payload.has("votes") ? payload.get("votes").getAsInt() : 0;
+                    int listeners = payload.has("listeners") ? payload.get("listeners").getAsInt() : 0;
+                    boolean voted = payload.has("voted") && payload.get("voted").getAsBoolean();
+                    boolean changed = votes != currentSkipVotes || listeners != currentSkipListeners;
+                    currentSkipVotes = votes;
+                    currentSkipListeners = listeners;
+                    currentTrackSkipVoted = voted;
+                    if (changed) updateSkipCountClanChat();
+                }
+                catch (RuntimeException exception)
+                {
+                    log.debug("Invalid MENNICA Radio SKIP status response", exception);
+                }
+                finally
+                {
+                    skipStatusInFlight.set(false);
+                }
+            }
+        });
+    }
+
+    private void updateSkipCountClanChat()
+    {
+        if (!config.enabled() || !config.skipCountClanChatEnabled() || currentVideoId.isEmpty())
+        {
+            return;
+        }
+        final String message = "Radio Mennica: Skip " + currentSkipVotes + "/" + currentSkipListeners;
+        clientThread.invoke(() -> {
+            if (skipCountClanMessage == null)
+            {
+                skipCountClanMessage = client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", message, "");
+            }
+            else
+            {
+                skipCountClanMessage.setValue(message);
+                skipCountClanMessage.setRuneLiteFormatMessage(null);
+                client.refreshChat();
+            }
+        });
+    }
+
     private void pollCurrentTrackIfEnabled()
     {
         if (!config.enabled())
@@ -1100,6 +1230,10 @@ public class MennicaRadioPlugin extends Plugin
             currentTrackPlaying = false;
             currentTrackProgressUpdatedAt = 0L;
             trackOverlayVisibleUntil = 0L;
+            currentSkipVotes = 0;
+            currentSkipListeners = 0;
+            currentTrackSkipVoted = false;
+            skipStatusTrackKey = null;
             return;
         }
         if (trackRequestInFlight.get())
@@ -1160,6 +1294,10 @@ public class MennicaRadioPlugin extends Plugin
                         currentTrackPosition = 0D;
                         currentTrackPlaying = false;
                         currentTrackProgressUpdatedAt = 0L;
+                        currentSkipVotes = 0;
+                        currentSkipListeners = 0;
+                        currentTrackSkipVoted = false;
+                        skipStatusTrackKey = null;
                         return;
                     }
 
@@ -1183,6 +1321,15 @@ public class MennicaRadioPlugin extends Plugin
                     currentTrackPlaying = payload.has("playing") && payload.get("playing").getAsBoolean();
                     currentTrackProgressUpdatedAt = payload.has("progressUpdatedAt") && !payload.get("progressUpdatedAt").isJsonNull()
                         ? payload.get("progressUpdatedAt").getAsLong() : 0L;
+
+                    if (!trackKey.equals(skipStatusTrackKey))
+                    {
+                        skipStatusTrackKey = trackKey;
+                        currentSkipVotes = 0;
+                        currentSkipListeners = 0;
+                        currentTrackSkipVoted = false;
+                        updateSkipCountClanChat();
+                    }
 
                     if (lastTrackKey == null)
                     {
