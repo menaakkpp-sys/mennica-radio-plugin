@@ -62,7 +62,7 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(
         keyName = "trackTitleAnnouncementsEnabled",
         name = "Pokazuj tytul aktualnego utworu",
-        description = "Show the current track title in Clan chat when the song changes.",
+        description = "Show the current track title in the overlay and announce it in Clan chat when the song changes.",
         section = radioSettings,
         position = 3
     )
