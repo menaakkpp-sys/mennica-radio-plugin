@@ -5,7 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Provides;
-import java.awt.Desktop;
+import net.runelite.client.util.LinkBrowser;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
@@ -279,14 +279,7 @@ public class MennicaRadioPlugin extends Plugin
                     CompletableFuture.runAsync(() -> {
                         try
                         {
-                            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
-                            {
-                                Desktop.getDesktop().browse(URI.create(pairUrl));
-                            }
-                            else
-                            {
-                                notifyUser("Open the Mennica website to finish pairing: " + pairUrl);
-                            }
+                            LinkBrowser.browse(pairUrl);
                         }
                         catch (Exception exception)
                         {
@@ -1283,12 +1276,7 @@ public class MennicaRadioPlugin extends Plugin
     {
         try
         {
-            if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
-            {
-                log.warn("Opening the MENNICA website is not supported on this system");
-                return;
-            }
-            Desktop.getDesktop().browse(URI.create(WEBSITE_URL));
+            LinkBrowser.browse(WEBSITE_URL);
         }
         catch (Exception exception)
         {
