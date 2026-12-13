@@ -105,7 +105,7 @@ public class MennicaRadioPlugin extends Plugin
     private volatile int currentSkipListeners = 0;
     private volatile boolean currentTrackSkipVoted = false;
     private volatile String skipStatusTrackKey = null;
-    private volatile MessageNode skipCountClanMessage = null;
+    private volatile MessageNode trackAnnouncementClanMessage = null;
     private volatile String currentTrackTitle = "";
     private volatile String currentVideoId = "";
     private volatile long currentTrackStartedAt = 0L;
@@ -217,8 +217,17 @@ public class MennicaRadioPlugin extends Plugin
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
-        if ("mennica-radio".equals(event.getGroup())
-            && "connectToWebsite".equals(event.getKey())
+        if (!"mennica-radio".equals(event.getGroup()))
+        {
+            return;
+        }
+
+        if ("skipCountEnabled".equals(event.getKey()))
+        {
+            updateTrackAnnouncementClanChat();
+        }
+
+        if ("connectToWebsite".equals(event.getKey())
             && "true".equalsIgnoreCase(event.getNewValue()))
         {
             configManager.setConfiguration("mennica-radio", "connectToWebsite", false);
@@ -521,8 +530,8 @@ public class MennicaRadioPlugin extends Plugin
                         currentSkipVotes = votes;
                         currentSkipListeners = listeners;
                         currentTrackSkipVoted = true;
-                        updateSkipCountClanChat();
-                        notifyUser(skipped ? "All listeners voted. Skipping track." : "SKIP vote: " + votes + "/" + listeners);
+                        updateTrackAnnouncementClanChat();
+                        if (skipped) notifyUser("All listeners voted. Skipping track.");
                     }
                 }
                 catch (RuntimeException exception)
@@ -583,7 +592,7 @@ public class MennicaRadioPlugin extends Plugin
             String title = currentTrackTitle;
             boolean showTitle = config.trackTitleAnnouncementsEnabled() && title != null && !title.isEmpty();
             boolean showSkip = config.trackOverlaySkipEnabled() && !currentTrackSkipVoted;
-            boolean showSkipCount = config.skipCountOverlayEnabled()
+            boolean showSkipCount = config.skipCountEnabled()
                 && (currentSkipVotes > 0 || currentSkipListeners > 0);
             if (!pairedBrowserActive || (!showTitle && !showSkip && !showSkipCount))
             {
@@ -1183,7 +1192,7 @@ public class MennicaRadioPlugin extends Plugin
                     currentSkipVotes = votes;
                     currentSkipListeners = listeners;
                     currentTrackSkipVoted = voted;
-                    if (changed) updateSkipCountClanChat();
+                    if (changed) updateTrackAnnouncementClanChat();
                 }
                 catch (RuntimeException exception)
                 {
@@ -1197,49 +1206,24 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
-    private void updateSkipCountClanChat()
+    private void updateTrackAnnouncementClanChat()
     {
         clientThread.invoke(() -> {
-            // Always locate the current chat node. A previously stored MessageNode can
-            // become stale when RuneLite rotates its chat-message history.
-            skipCountClanMessage = null;
-            for (MessageNode node : client.getMessages())
+            if (trackAnnouncementClanMessage == null)
             {
-                if (node.getType() == ChatMessageType.CLAN_MESSAGE
-                    && node.getValue() != null
-                    && node.getValue().startsWith("Radio Mennica: Skip "))
-                {
-                    skipCountClanMessage = node;
-                    break;
-                }
-            }
-
-            // Hide the counter whenever the track has no votes/listeners.
-            if (!config.enabled() || !config.skipCountClanChatEnabled()
-                || currentVideoId == null || currentVideoId.isEmpty()
-                || (currentSkipVotes == 0 && currentSkipListeners == 0))
-            {
-                if (skipCountClanMessage != null)
-                {
-                    skipCountClanMessage.setValue("");
-                    skipCountClanMessage.setRuneLiteFormatMessage(null);
-                    client.refreshChat();
-                    skipCountClanMessage = null;
-                }
                 return;
             }
 
-            String message = "Radio Mennica: Skip " + currentSkipVotes + "/" + currentSkipListeners;
-            if (skipCountClanMessage == null)
+            String message = "Aktualnie gramy: " + currentTrackTitle;
+            if (config.enabled() && config.skipCountEnabled()
+                && currentSkipListeners > 0 && currentSkipVotes > 0)
             {
-                skipCountClanMessage = client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", message, "");
+                message += " [Skip " + currentSkipVotes + "/" + currentSkipListeners + "]";
             }
-            else
-            {
-                skipCountClanMessage.setValue(message);
-                skipCountClanMessage.setRuneLiteFormatMessage(null);
-                client.refreshChat();
-            }
+
+            trackAnnouncementClanMessage.setValue(message);
+            trackAnnouncementClanMessage.setRuneLiteFormatMessage(null);
+            client.refreshChat();
         });
     }
     private void pollCurrentTrackIfEnabled()
@@ -1353,7 +1337,7 @@ public class MennicaRadioPlugin extends Plugin
                         currentSkipVotes = 0;
                         currentSkipListeners = 0;
                         currentTrackSkipVoted = false;
-                        updateSkipCountClanChat();
+                        updateTrackAnnouncementClanChat();
                     }
 
                     if (lastTrackKey == null)
@@ -1373,8 +1357,16 @@ public class MennicaRadioPlugin extends Plugin
                             if (config.trackTitleAnnouncementsEnabled())
                             {
                                 String chatMessage = "Aktualnie gramy: " + title;
-                                clientThread.invoke(() ->
-                                    client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                                if (config.enabled() && config.skipCountEnabled()
+                                    && currentSkipListeners > 0 && currentSkipVotes > 0)
+                                {
+                                    chatMessage += " [Skip " + currentSkipVotes + "/" + currentSkipListeners + "]";
+                                }
+                                final String announcement = chatMessage;
+                                clientThread.invoke(() -> {
+                                    trackAnnouncementClanMessage = client.addChatMessage(
+                                        ChatMessageType.CLAN_MESSAGE, "", announcement, "");
+                                });
                             }
                         }
                     }
