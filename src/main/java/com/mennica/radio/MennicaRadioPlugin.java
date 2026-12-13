@@ -6,6 +6,16 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Provides;
 import java.awt.Desktop;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.io.IOException;
 import java.net.URI;
 import java.text.Normalizer;
@@ -26,11 +36,20 @@ import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.config.ConfigChanged;
+import net.runelite.client.input.MouseAdapter;
+import net.runelite.client.input.MouseManager;
+import net.runelite.client.ui.overlay.Overlay;
+import net.runelite.client.ui.overlay.OverlayLayer;
+import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.RequestBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -52,6 +71,9 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private Client client;
     @Inject private ClientThread clientThread;
     @Inject private MennicaRadioConfig config;
+    @Inject private ConfigManager configManager;
+    @Inject private OverlayManager overlayManager;
+    @Inject private MouseManager mouseManager;
     @Inject private OkHttpClient httpClient;
     @Inject private Gson gson;
 
@@ -64,10 +86,45 @@ public class MennicaRadioPlugin extends Plugin
     private final AtomicBoolean discordRequestInFlight = new AtomicBoolean(false);
     private volatile String lastTrackKey = null;
     private final AtomicBoolean trackRequestInFlight = new AtomicBoolean(false);
+    private volatile String pairingToken = "";
+    private volatile String pendingPairCode = null;
+    private volatile String pendingPairToken = null;
+    private volatile long pendingPairStartedAt = 0L;
+    private final AtomicBoolean pairRequestInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean pairStatusInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean skipRequestInFlight = new AtomicBoolean(false);
+    private volatile String currentTrackTitle = "";
+    private volatile String currentVideoId = "";
+    private volatile long currentTrackStartedAt = 0L;
+    private volatile long trackOverlayVisibleUntil = 0L;
+    private TrackOverlay trackOverlay;
+    private MouseAdapter overlayMouseListener;
+    private static final SecureRandom secureRandom = new SecureRandom();
 
     @Override
     protected void startUp()
     {
+        pairingToken = configManager.getConfiguration("mennica-radio", "skipPairingToken");
+        if (pairingToken == null)
+        {
+            pairingToken = "";
+        }
+        trackOverlay = new TrackOverlay();
+        overlayManager.add(trackOverlay);
+        overlayMouseListener = new MouseAdapter()
+        {
+            @Override
+            public MouseEvent mouseClicked(MouseEvent event)
+            {
+                if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
+                {
+                    event.consume();
+                    clientThread.invoke(MennicaRadioPlugin.this::submitSkipVote);
+                }
+                return event;
+            }
+        };
+        mouseManager.registerMouseListener(overlayMouseListener);
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "mennica-radio-poller");
             thread.setDaemon(true);
@@ -81,6 +138,7 @@ public class MennicaRadioPlugin extends Plugin
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS);
     }
 
     @Override
@@ -91,10 +149,363 @@ public class MennicaRadioPlugin extends Plugin
             scheduler.shutdownNow();
             scheduler = null;
         }
+        if (trackOverlay != null)
+        {
+            overlayManager.remove(trackOverlay);
+            trackOverlay = null;
+        }
+        if (overlayMouseListener != null)
+        {
+            mouseManager.unregisterMouseListener(overlayMouseListener);
+            overlayMouseListener = null;
+        }
         requestInFlight.set(false);
         listenerRequestInFlight.set(false);
         trackRequestInFlight.set(false);
         discordRequestInFlight.set(false);
+    }
+
+    @Subscribe
+    public void onConfigChanged(ConfigChanged event)
+    {
+        if ("mennica-radio".equals(event.getGroup())
+            && "connectToWebsite".equals(event.getKey())
+            && "true".equalsIgnoreCase(event.getNewValue()))
+        {
+            configManager.setConfiguration("mennica-radio", "connectToWebsite", false);
+            startPairing();
+        }
+    }
+
+    private void startPairing()
+    {
+        if (pendingPairCode != null || !pairRequestInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://") || base.length() > 200)
+        {
+            pairRequestInFlight.set(false);
+            notifyUser("Set the Mennica website HTTPS URL in plugin settings first.");
+            return;
+        }
+
+        byte[] codeBytes = new byte[32];
+        byte[] tokenBytes = new byte[32];
+        secureRandom.nextBytes(codeBytes);
+        secureRandom.nextBytes(tokenBytes);
+        String code = Base64.getUrlEncoder().withoutPadding().encodeToString(codeBytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+
+        JsonObject body = new JsonObject();
+        body.addProperty("code", code);
+        body.addProperty("tokenHash", sha256Hex(token));
+        Request request = new Request.Builder()
+            .url(base + "/api/radio/plugin/pair/start")
+            .header("Accept", "application/json")
+            .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
+            .build();
+
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                pairRequestInFlight.set(false);
+                log.warn("Could not start RuneLite pairing", exception);
+                notifyUser("Could not start website pairing. Check the server URL.");
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (!closeable.isSuccessful())
+                    {
+                        notifyUser("Could not start website pairing. HTTP " + closeable.code());
+                        return;
+                    }
+                    pendingPairCode = code;
+                    pendingPairToken = token;
+                    pendingPairStartedAt = System.currentTimeMillis();
+                    String pairUrl = base + "/?mennicaPair=" + code;
+                    CompletableFuture.runAsync(() -> {
+                        try
+                        {
+                            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
+                            {
+                                Desktop.getDesktop().browse(URI.create(pairUrl));
+                            }
+                            else
+                            {
+                                notifyUser("Open the Mennica website to finish pairing: " + pairUrl);
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            log.warn("Could not open Mennica website for pairing", exception);
+                            notifyUser("Open the Mennica website to finish pairing: " + pairUrl);
+                        }
+                    });
+                }
+                finally
+                {
+                    pairRequestInFlight.set(false);
+                }
+            }
+        });
+    }
+
+    private void pollPairingStatus()
+    {
+        String code = pendingPairCode;
+        if (code == null || pairStatusInFlight.get())
+        {
+            return;
+        }
+        if (System.currentTimeMillis() - pendingPairStartedAt > 300000L)
+        {
+            pendingPairCode = null;
+            pendingPairToken = null;
+            notifyUser("Website pairing expired. Try connecting again.");
+            return;
+        }
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://"))
+        {
+            return;
+        }
+        HttpUrl url = HttpUrl.parse(base + "/api/radio/plugin/pair/status");
+        if (url == null || !pairStatusInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+        url = url.newBuilder().addQueryParameter("codeHash", sha256Hex(code)).build();
+        Request request = new Request.Builder().url(url).header("Accept", "application/json").get().build();
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                pairStatusInFlight.set(false);
+                log.debug("RuneLite pairing status request failed", exception);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (closeable.code() == 410)
+                    {
+                        pendingPairCode = null;
+                        pendingPairToken = null;
+                        notifyUser("Website pairing expired. Try connecting again.");
+                        return;
+                    }
+                    if (!closeable.isSuccessful() || closeable.body() == null)
+                    {
+                        return;
+                    }
+                    JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (payload != null && payload.has("confirmed") && payload.get("confirmed").getAsBoolean())
+                    {
+                        String token = pendingPairToken;
+                        if (token != null)
+                        {
+                            pairingToken = token;
+                            configManager.setConfiguration("mennica-radio", "skipPairingToken", token);
+                            pendingPairCode = null;
+                            pendingPairToken = null;
+                            notifyUser("RuneLite is connected to your active Mennica radio session.");
+                        }
+                    }
+                }
+                catch (RuntimeException exception)
+                {
+                    log.debug("Invalid RuneLite pairing response", exception);
+                }
+                finally
+                {
+                    pairStatusInFlight.set(false);
+                }
+            }
+        });
+    }
+
+    private void submitSkipVote()
+    {
+        if (pairingToken == null || pairingToken.isEmpty())
+        {
+            notifyUser("Connect RuneLite to the Mennica website before voting.");
+            return;
+        }
+        if (currentVideoId == null || currentVideoId.isEmpty() || currentTrackStartedAt <= 0L
+            || !skipRequestInFlight.compareAndSet(false, true))
+        {
+            return;
+        }
+        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!base.startsWith("https://"))
+        {
+            skipRequestInFlight.set(false);
+            notifyUser("Invalid Mennica website URL.");
+            return;
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("token", pairingToken);
+        body.addProperty("videoId", currentVideoId);
+        body.addProperty("startedAt", currentTrackStartedAt);
+        Request request = new Request.Builder()
+            .url(base + "/api/radio/plugin/skip")
+            .header("Accept", "application/json")
+            .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
+            .build();
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                skipRequestInFlight.set(false);
+                notifyUser("SKIP vote could not be sent. Check the website connection.");
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                try (Response closeable = response)
+                {
+                    if (closeable.body() == null)
+                    {
+                        notifyUser("SKIP vote failed. HTTP " + closeable.code());
+                        return;
+                    }
+                    JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (!closeable.isSuccessful())
+                    {
+                        String error = payload != null && payload.has("error")
+                            ? toRuneLiteText(payload.get("error").getAsString())
+                            : "SKIP vote failed. HTTP " + closeable.code();
+                        notifyUser(error);
+                        return;
+                    }
+                    if (payload != null)
+                    {
+                        int votes = payload.has("votes") ? payload.get("votes").getAsInt() : 0;
+                        int listeners = payload.has("listeners") ? payload.get("listeners").getAsInt() : 0;
+                        boolean skipped = payload.has("skipped") && payload.get("skipped").getAsBoolean();
+                        notifyUser(skipped ? "All listeners voted. Skipping track." : "SKIP vote: " + votes + "/" + listeners);
+                    }
+                }
+                catch (RuntimeException exception)
+                {
+                    log.debug("Invalid RuneLite SKIP response", exception);
+                }
+                finally
+                {
+                    skipRequestInFlight.set(false);
+                }
+            }
+        });
+    }
+
+    private void notifyUser(String message)
+    {
+        String safe = toRuneLiteText(message);
+        if (!safe.isEmpty())
+        {
+            clientThread.invoke(() -> client.addChatMessage(ChatMessageType.CONSOLE, "", safe, null));
+        }
+    }
+
+    private static String sha256Hex(String value)
+    {
+        try
+        {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(digest.length * 2);
+            for (byte item : digest)
+            {
+                result.append(String.format("%02x", item & 0xff));
+            }
+            return result.toString();
+        }
+        catch (Exception exception)
+        {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    private class TrackOverlay extends Overlay
+    {
+        private Rectangle skipButton = new Rectangle();
+
+        private TrackOverlay()
+        {
+            super(MennicaRadioPlugin.this);
+            setPosition(OverlayPosition.ABOVE_CHATBOX_RIGHT);
+            setLayer(OverlayLayer.ABOVE_WIDGETS);
+            setMovable(true);
+            setResizable(false);
+        }
+
+        @Override
+        public Dimension render(Graphics2D graphics)
+        {
+            String title = currentTrackTitle;
+            if (title == null || title.isEmpty() || System.currentTimeMillis() > trackOverlayVisibleUntil)
+            {
+                skipButton = new Rectangle();
+                return null;
+            }
+
+            FontMetrics metrics = graphics.getFontMetrics();
+            int titleWidth = metrics.stringWidth(title);
+            int buttonWidth = 48;
+            int gap = 8;
+            int padding = 6;
+            int height = metrics.getHeight() + 10;
+            int buttonX = padding + titleWidth + gap;
+            int width = buttonX + buttonWidth + padding;
+
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setColor(new Color(0, 0, 0, 18));
+            g.fillRoundRect(0, 0, width, height, 6, 6);
+            g.setColor(Color.WHITE);
+            g.drawString(title, padding, (height - metrics.getHeight()) / 2 + metrics.getAscent());
+
+            boolean enabled = pairingToken != null && !pairingToken.isEmpty();
+            g.setColor(enabled ? new Color(255, 255, 255, 35) : new Color(120, 120, 120, 25));
+            g.fillRoundRect(buttonX, 4, buttonWidth, height - 8, 5, 5);
+            g.setColor(enabled ? Color.WHITE : new Color(190, 190, 190));
+            String label = "SKIP";
+            g.drawString(label, buttonX + (buttonWidth - metrics.stringWidth(label)) / 2,
+                (height - metrics.getHeight()) / 2 + metrics.getAscent());
+            g.dispose();
+
+            Rectangle bounds = getBounds();
+            skipButton = new Rectangle(bounds.x + buttonX, bounds.y + 4, buttonWidth, height - 8);
+            return new Dimension(width, height);
+        }
+
+        private boolean isSkipButtonAt(java.awt.Point point)
+        {
+            return pairingToken != null && !pairingToken.isEmpty() && skipButton.contains(point);
+        }
     }
 
     private void pollIfEnabled()
@@ -527,6 +938,9 @@ public class MennicaRadioPlugin extends Plugin
                         || !payload.has("title") || payload.get("title").isJsonNull())
                     {
                         lastTrackKey = null;
+                        currentTrackTitle = "";
+                        currentVideoId = "";
+                        currentTrackStartedAt = 0L;
                         return;
                     }
 
@@ -547,12 +961,20 @@ public class MennicaRadioPlugin extends Plugin
                         return;
                     }
 
+                    currentTrackTitle = title;
+                    currentVideoId = videoId;
+                    currentTrackStartedAt = payload.has("startedAt") ? payload.get("startedAt").getAsLong() : 0L;
                     if (!trackKey.equals(lastTrackKey))
                     {
+                        boolean firstTrackRead = lastTrackKey == null;
                         lastTrackKey = trackKey;
-                        String chatMessage = "Aktualnie gramy: " + title;
-                        clientThread.invoke(() ->
-                            client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                        if (!firstTrackRead)
+                        {
+                            trackOverlayVisibleUntil = System.currentTimeMillis() + 8000L;
+                            String chatMessage = "Aktualnie gramy: " + title;
+                            clientThread.invoke(() ->
+                                client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                        }
                     }
                 }
                 catch (RuntimeException exception)
