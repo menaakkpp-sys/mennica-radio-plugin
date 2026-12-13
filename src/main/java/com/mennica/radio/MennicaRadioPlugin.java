@@ -39,8 +39,7 @@ import org.slf4j.LoggerFactory;
 import net.runelite.client.util.Text;
 
 @PluginDescriptor(
-    name = "Mennica Radio",
-    description = "Shows MENNICA website radio announcements in the RuneLite chatbox."
+    name = "Radio Mennica"
 )
 public class MennicaRadioPlugin extends Plugin
 {
@@ -445,7 +444,7 @@ public class MennicaRadioPlugin extends Plugin
                         }
                         lastDiscordEventId = id;
 
-                        String chatMessage = "Na Mennicy dodano nowy post w dziale Ogloszenia! Zapraszam do sprawdzenia!";
+                        String chatMessage = "W dziale ogloszenia pojawil sie nowy post! #miednica";
                         clientThread.invoke(() -> {
                             if (config.privateChatEnabled())
                             {
