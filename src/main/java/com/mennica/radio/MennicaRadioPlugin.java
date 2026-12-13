@@ -665,7 +665,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 case Serif: return java.awt.Font.SERIF;
                 case Monospaced: return java.awt.Font.MONOSPACED;
-                case Dialog: return java.awt.Font.DIALOG;
+                case Dialog: return java.awt.Font.DIALOG_INPUT;
                 case SansSerif:
                 default: return java.awt.Font.SANS_SERIF;
             }
