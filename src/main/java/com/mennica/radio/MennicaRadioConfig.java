@@ -72,6 +72,18 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "connectToWebsite",
+        name = "Connect to Mennica website",
+        description = "Click to pair RuneLite with the active radio session in your browser.",
+        section = radioSettings,
+        position = 5
+    )
+    default boolean connectToWebsite()
+    {
+        return false;
+    }
+
+    @ConfigItem(
         keyName = "serverUrl",
         name = "MENNICA website URL",
         description = "Base HTTPS URL of the MENNICA website, without a trailing slash.",
