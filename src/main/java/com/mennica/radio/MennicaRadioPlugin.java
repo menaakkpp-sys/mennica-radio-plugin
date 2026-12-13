@@ -557,7 +557,6 @@ public class MennicaRadioPlugin extends Plugin
     private class TrackOverlay extends Overlay
     {
         private Rectangle skipButton = new Rectangle();
-
         private TrackOverlay()
         {
             super(MennicaRadioPlugin.this);
@@ -566,108 +565,111 @@ public class MennicaRadioPlugin extends Plugin
             setMovable(true);
             setResizable(true);
             setPreferredSize(new Dimension(320, 42));
-            // Keep the resize floor very small; the content layout protects the SKIP control.
             setMinimumSize(1);
         }
-
         @Override
         public Dimension render(Graphics2D graphics)
         {
             String title = currentTrackTitle;
-            if (!pairedBrowserActive || title == null || title.isEmpty())
+            boolean showTitle = config.trackOverlayTitleEnabled() && title != null && !title.isEmpty();
+            boolean showSkip = config.trackOverlaySkipEnabled();
+            if (!pairedBrowserActive || (!showTitle && !showSkip))
             {
                 skipButton = new Rectangle();
                 return null;
             }
-
             Rectangle bounds = getBounds();
             int width = Math.max(1, bounds.width);
             int height = Math.max(32, bounds.height);
             int padding = Math.min(6, Math.max(3, height / 8));
             int gap = 4;
-            float fontSize = Math.max(9F, Math.min(34F, height - 12F));
-
+            float fontSize = getConfiguredTitleFontSize();
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(new Color(0, 0, 0, 38));
             g.fillRoundRect(0, 0, width, height, 7, 7);
-
-            g.setFont(graphics.getFont().deriveFont(fontSize));
-            FontMetrics titleMetrics = g.getFontMetrics();
-            float buttonFontSize = Math.max(9F, Math.min(16F, fontSize - 2F));
-            g.setFont(g.getFont().deriveFont(buttonFontSize));
-            FontMetrics buttonMetrics = g.getFontMetrics();
             String label = "SKIP";
+            float buttonFontSize = 12F;
+            g.setFont(graphics.getFont().deriveFont(buttonFontSize));
+            FontMetrics buttonMetrics = g.getFontMetrics();
             int buttonWidth = buttonMetrics.stringWidth(label) + 10;
             int buttonHeight = Math.max(18, Math.min(height - padding * 2, buttonMetrics.getHeight() + 6));
-            int titleMaxWidth = Math.max(0, width - padding * 2 - gap - buttonWidth);
-            g.setFont(graphics.getFont().deriveFont(fontSize));
-            titleMetrics = g.getFontMetrics();
-            String fittedTitle = fitTitle(title, titleMetrics, titleMaxWidth);
-            int textY = (height - titleMetrics.getHeight()) / 2 + titleMetrics.getAscent();
-            int textWidth = titleMetrics.stringWidth(fittedTitle);
-
-            g.setColor(new Color(225, 225, 225));
-            g.drawString(fittedTitle, padding, textY);
-            if (config.trackProgressOverlayEnabled())
+            int titleMaxWidth = Math.max(0, width - padding * 2 - (showSkip ? buttonWidth + (showTitle ? gap : 0) : 0));
+            int textWidth = 0;
+            if (showTitle)
             {
-                double duration = currentTrackDuration;
-                double position = currentTrackPosition;
-                if (currentTrackPlaying && currentTrackProgressUpdatedAt > 0L)
+                g.setFont(graphics.getFont().deriveFont(fontSize));
+                FontMetrics titleMetrics = g.getFontMetrics();
+                String fittedTitle = fitTitle(title, titleMetrics, titleMaxWidth);
+                int textY = (height - titleMetrics.getHeight()) / 2 + titleMetrics.getAscent();
+                textWidth = titleMetrics.stringWidth(fittedTitle);
+                g.setColor(new Color(225, 225, 225));
+                g.drawString(fittedTitle, padding, textY);
+                if (config.trackProgressOverlayEnabled())
                 {
-                    double elapsed = Math.max(0D, (System.currentTimeMillis() - currentTrackProgressUpdatedAt) / 1000D);
-                    position += Math.min(5D, elapsed);
-                }
-                float progress = duration > 0D
-                    ? (float) Math.max(0D, Math.min(1D, position / duration)) : 0F;
-                int filledWidth = Math.round(textWidth * progress);
-                if (filledWidth > 0)
-                {
-                    Graphics2D progressGraphics = (Graphics2D) g.create();
-                    progressGraphics.clipRect(padding, 0, filledWidth, height);
-                    progressGraphics.setColor(new Color(105, 220, 175));
-                    progressGraphics.drawString(fittedTitle, padding, textY);
-                    progressGraphics.dispose();
+                    double duration = currentTrackDuration;
+                    double position = currentTrackPosition;
+                    if (currentTrackPlaying && currentTrackProgressUpdatedAt > 0L)
+                    {
+                        double elapsed = Math.max(0D, (System.currentTimeMillis() - currentTrackProgressUpdatedAt) / 1000D);
+                        position += Math.min(5D, elapsed);
+                    }
+                    float progress = duration > 0D ? (float) Math.max(0D, Math.min(1D, position / duration)) : 0F;
+                    int filledWidth = Math.round(textWidth * progress);
+                    if (filledWidth > 0)
+                    {
+                        Graphics2D progressGraphics = (Graphics2D) g.create();
+                        progressGraphics.clipRect(padding, 0, filledWidth, height);
+                        progressGraphics.setColor(new Color(105, 220, 175));
+                        progressGraphics.drawString(fittedTitle, padding, textY);
+                        progressGraphics.dispose();
+                    }
                 }
             }
-
-            int buttonX = padding + textWidth + (textWidth > 0 ? gap : 0);
-            int buttonY = (height - buttonHeight) / 2;
-            boolean enabled = pairingToken != null && !pairingToken.isEmpty();
-            g.setColor(enabled ? new Color(255, 255, 255, 42) : new Color(120, 120, 120, 25));
-            g.fillRoundRect(buttonX, buttonY, buttonWidth, buttonHeight, 5, 5);
-            g.setFont(graphics.getFont().deriveFont(buttonFontSize));
-            buttonMetrics = g.getFontMetrics();
-            g.setColor(enabled ? Color.WHITE : new Color(190, 190, 190));
-            g.drawString(label, buttonX + (buttonWidth - buttonMetrics.stringWidth(label)) / 2,
-                (height - buttonMetrics.getHeight()) / 2 + buttonMetrics.getAscent());
+            if (showSkip)
+            {
+                int buttonX = padding + (showTitle ? textWidth + (textWidth > 0 ? gap : 0) : 0);
+                int buttonY = (height - buttonHeight) / 2;
+                boolean enabled = pairingToken != null && !pairingToken.isEmpty();
+                g.setColor(enabled ? new Color(255, 255, 255, 42) : new Color(120, 120, 120, 25));
+                g.fillRoundRect(buttonX, buttonY, buttonWidth, buttonHeight, 5, 5);
+                g.setFont(graphics.getFont().deriveFont(buttonFontSize));
+                buttonMetrics = g.getFontMetrics();
+                g.setColor(enabled ? Color.WHITE : new Color(190, 190, 190));
+                g.drawString(label, buttonX + (buttonWidth - buttonMetrics.stringWidth(label)) / 2,
+                    (height - buttonMetrics.getHeight()) / 2 + buttonMetrics.getAscent());
+                skipButton = new Rectangle(bounds.x + buttonX, bounds.y + buttonY, buttonWidth, buttonHeight);
+            }
+            else
+            {
+                skipButton = new Rectangle();
+            }
             g.dispose();
-
-            skipButton = new Rectangle(bounds.x + buttonX, bounds.y + buttonY, buttonWidth, buttonHeight);
             return new Dimension(width, height);
         }
-
+        private float getConfiguredTitleFontSize()
+        {
+            switch (config.trackOverlayFontSize())
+            {
+                case Malenka: return 18F;
+                case Wienksza: return 24F;
+                case Durza: return 36F;
+                case Niedurza:
+                default: return 30F;
+            }
+        }
         private String fitTitle(String value, FontMetrics metrics, int maxWidth)
         {
-            if (maxWidth <= 0)
-            {
-                return "";
-            }
-            if (metrics.stringWidth(value) <= maxWidth)
-            {
-                return value;
-            }
+            if (maxWidth <= 0) return "";
+            if (metrics.stringWidth(value) <= maxWidth) return value;
             String ellipsis = "...";
             int end = value.length();
-            while (end > 0 && metrics.stringWidth(value.substring(0, end) + ellipsis) > maxWidth)
-            {
-                end--;
-            }
+            while (end > 0 && metrics.stringWidth(value.substring(0, end) + ellipsis) > maxWidth) end--;
             return end > 0 ? value.substring(0, end) + ellipsis : "";
         }
-
         private boolean isSkipButtonAt(java.awt.Point point)
         {
-            return pairedBrowserActive && pairingToken != null && !pairingToken.isEmpty() && skipButton.contains(point);
+            return pairedBrowserActive && config.trackOverlaySkipEnabled()
+                && pairingToken != null && !pairingToken.isEmpty() && skipButton.contains(point);
         }
     }
 
