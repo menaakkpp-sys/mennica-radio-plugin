@@ -91,27 +91,24 @@ public interface MennicaRadioConfig extends Config
         description = "Show or hide the SKIP button in the overlay.", section = radioSettings, position = 7)
     default boolean trackOverlaySkipEnabled() { return true; }
 
-    @ConfigItem(keyName = "skipCountOverlayEnabled", name = "Pokazuj liczbe glosow SKIP w overlayu",
-        description = "Show the current SKIP vote count next to the SKIP button.", section = radioSettings, position = 8)
-    default boolean skipCountOverlayEnabled() { return true; }
-
-    @ConfigItem(keyName = "skipCountClanChatEnabled", name = "Pokazuj liczbe glosow skip na CC",
-        description = "Keep one Clan chat message updated with the current SKIP vote count.", section = radioSettings, position = 9)
-    default boolean skipCountClanChatEnabled() { return true; }
+    @ConfigItem(keyName = "skipCountEnabled", name = "Pokazuj licznik skip",
+        description = "Show the current SKIP vote count in the overlay and in the current-track Clan chat message.",
+        section = radioSettings, position = 8)
+    default boolean skipCountEnabled() { return true; }
 
     @ConfigItem(keyName = "trackOverlayFontSize", name = "Wielkosc czcionki",
         description = "Choose the current track title font size independently of the overlay height.",
-        section = radioSettings, position = 10)
+        section = radioSettings, position = 9)
     default TrackOverlayFontSize trackOverlayFontSize() { return TrackOverlayFontSize.Durza; }
 
     @ConfigItem(keyName = "trackOverlayFontFamily", name = "Kroj czcionki",
         description = "Choose the font family used for the current track title.",
-        section = radioSettings, position = 11)
+        section = radioSettings, position = 10)
     default TrackOverlayFontFamily trackOverlayFontFamily() { return TrackOverlayFontFamily.SansSerif; }
 
     @ConfigItem(keyName = "trackOverlayProgressColor", name = "Kolor wypelnienia",
         description = "Choose the live playback progress fill color for the current track title.",
-        section = radioSettings, position = 12)
+        section = radioSettings, position = 11)
     default TrackOverlayProgressColor trackOverlayProgressColor() { return TrackOverlayProgressColor.Zielony; }
 
     @ConfigItem(
@@ -119,7 +116,7 @@ public interface MennicaRadioConfig extends Config
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",
         section = radioSettings,
-        position = 13
+        position = 12
     )
     default boolean connectToWebsite()
     {
