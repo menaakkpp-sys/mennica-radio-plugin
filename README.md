@@ -1,6 +1,6 @@
 # Radio Mennica
 
-Radio Mennica is a RuneLite plugin that connects Old School RuneScape players with the Radio Mennica website.
+Radio Mennica is a RuneLite plugin that connects Old School RuneScape players with the radio service.
 
 The plugin has been tested in-game, and all implemented features have been confirmed to work.
 
@@ -18,19 +18,13 @@ The plugin does not play audio inside RuneLite. Audio playback takes place on th
 
 ## Website connection
 
-Website: https://miednica.site
-
-The **MENNICA website URL** setting is empty by default. On a fresh installation, no website address is pre-filled in the RuneLite plugin settings. To connect, enter the website's HTTPS address without a trailing slash:
-
-`https://miednica.site`
-
-Then use **Connect to Mennica website** to pair RuneLite with the active radio session in your browser.
+The **MENNICA website URL** setting is empty by default. On a fresh installation, no website address is pre-filled in the RuneLite plugin settings. To connect, enter the radio service's HTTPS address in the setting, then use **Connect to Mennica website** to pair RuneLite with the active radio session in your browser.
 
 An active website session is required for SKIP votes to count. The website can remain open in a background browser tab. A single browser or browser profile is counted as one listener.
 
 ## External communication and privacy
 
-The plugin communicates with the configured Radio Mennica website over HTTPS to retrieve the current track, playback progress, listener events, and announcements, and to support browser pairing and SKIP voting.
+The plugin communicates with the configured radio service over HTTPS to retrieve the current track, playback progress, listener events, and announcements, and to support browser pairing and SKIP voting.
 
 As with any HTTPS connection, the website server receives the connecting user's IP address. The plugin does not send RuneScape account credentials or the player's chat messages.
 
