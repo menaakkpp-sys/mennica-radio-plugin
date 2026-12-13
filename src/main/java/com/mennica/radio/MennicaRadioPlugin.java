@@ -883,9 +883,13 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollCurrentTrackIfEnabled()
     {
-        if (!config.enabled() || !config.trackTitleAnnouncementsEnabled())
+        if (!config.enabled())
         {
             lastTrackKey = null;
+            currentTrackTitle = "";
+            currentVideoId = "";
+            currentTrackStartedAt = 0L;
+            trackOverlayVisibleUntil = 0L;
             return;
         }
         if (trackRequestInFlight.get())
@@ -972,9 +976,12 @@ public class MennicaRadioPlugin extends Plugin
                         if (!firstTrackRead)
                         {
                             trackOverlayVisibleUntil = System.currentTimeMillis() + 8000L;
-                            String chatMessage = "Aktualnie gramy: " + title;
-                            clientThread.invoke(() ->
-                                client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                            if (config.trackTitleAnnouncementsEnabled())
+                            {
+                                String chatMessage = "Aktualnie gramy: " + title;
+                                clientThread.invoke(() ->
+                                    client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                            }
                         }
                     }
                 }
