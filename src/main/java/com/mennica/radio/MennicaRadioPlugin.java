@@ -317,8 +317,25 @@ public class MennicaRadioPlugin extends Plugin
                         String chatMessage = toRuneLiteText(message);
                         if (!chatMessage.isEmpty())
                         {
-                            clientThread.invoke(() ->
-                                client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                            // The first listener gets a short Clan message and a longer private invite.
+                            if ("Ktos rozkreca imprezke na Miednicy! Kliknij na mnie ppm i wbijaj sluchac razem!".equals(chatMessage))
+                            {
+                                clientThread.invoke(() -> {
+                                    if (config.privateChatEnabled())
+                                    {
+                                        client.addChatMessage(ChatMessageType.PRIVATECHAT, CHAT_SENDER, chatMessage, null);
+                                    }
+                                    if (config.clanChatEnabled())
+                                    {
+                                        client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", "Ktos rozkreca imprezke na Miednicy!", "");
+                                    }
+                                });
+                            }
+                            else
+                            {
+                                clientThread.invoke(() ->
+                                    client.addChatMessage(ChatMessageType.CLAN_MESSAGE, "", chatMessage, ""));
+                            }
                         }
                     }
                 }
