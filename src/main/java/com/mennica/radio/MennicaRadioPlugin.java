@@ -98,6 +98,10 @@ public class MennicaRadioPlugin extends Plugin
     private volatile String currentTrackTitle = "";
     private volatile String currentVideoId = "";
     private volatile long currentTrackStartedAt = 0L;
+    private volatile double currentTrackDuration = 0D;
+    private volatile double currentTrackPosition = 0D;
+    private volatile boolean currentTrackPlaying = false;
+    private volatile long currentTrackProgressUpdatedAt = 0L;
     private volatile long trackOverlayVisibleUntil = 0L;
     private TrackOverlay trackOverlay;
     private MouseAdapter overlayMouseListener;
@@ -165,8 +169,8 @@ public class MennicaRadioPlugin extends Plugin
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 7L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 2L,
+            2L, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS);
@@ -560,7 +564,9 @@ public class MennicaRadioPlugin extends Plugin
             setPosition(OverlayPosition.ABOVE_CHATBOX_RIGHT);
             setLayer(OverlayLayer.ABOVE_WIDGETS);
             setMovable(true);
-            setResizable(false);
+            setResizable(true);
+            setPreferredSize(new Dimension(320, 42));
+            setMinimumSize(32);
         }
 
         @Override
@@ -573,33 +579,81 @@ public class MennicaRadioPlugin extends Plugin
                 return null;
             }
 
-            FontMetrics metrics = graphics.getFontMetrics();
-            int titleWidth = metrics.stringWidth(title);
-            int buttonWidth = 48;
-            int gap = 8;
-            int padding = 6;
-            int height = metrics.getHeight() + 10;
-            int buttonX = padding + titleWidth + gap;
-            int width = buttonX + buttonWidth + padding;
+            Rectangle bounds = getBounds();
+            int width = Math.max(32, bounds.width);
+            int height = Math.max(32, bounds.height);
+            int padding = Math.min(8, Math.max(4, height / 8));
+            int buttonWidth = Math.min(48, Math.max(22, width / 4));
+            int buttonX = Math.max(padding, width - padding - buttonWidth);
+            int titleMaxWidth = Math.max(0, buttonX - padding * 2 - 6);
+            float fontSize = Math.max(10F, Math.min(34F, height - 12F));
 
             Graphics2D g = (Graphics2D) graphics.create();
-            g.setColor(new Color(0, 0, 0, 18));
-            g.fillRoundRect(0, 0, width, height, 6, 6);
-            g.setColor(Color.WHITE);
-            g.drawString(title, padding, (height - metrics.getHeight()) / 2 + metrics.getAscent());
+            g.setColor(new Color(0, 0, 0, 38));
+            g.fillRoundRect(0, 0, width, height, 7, 7);
 
-            boolean enabled = pairedBrowserActive && pairingToken != null && !pairingToken.isEmpty();
-            g.setColor(enabled ? new Color(255, 255, 255, 35) : new Color(120, 120, 120, 25));
-            g.fillRoundRect(buttonX, 4, buttonWidth, height - 8, 5, 5);
-            g.setColor(enabled ? Color.WHITE : new Color(190, 190, 190));
+            g.setFont(graphics.getFont().deriveFont(fontSize));
+            FontMetrics metrics = g.getFontMetrics();
+            String fittedTitle = fitTitle(title, metrics, titleMaxWidth);
+            int textY = (height - metrics.getHeight()) / 2 + metrics.getAscent();
+            int textWidth = metrics.stringWidth(fittedTitle);
+
+            g.setColor(new Color(225, 225, 225));
+            g.drawString(fittedTitle, padding, textY);
+            double duration = currentTrackDuration;
+            double position = currentTrackPosition;
+            if (currentTrackPlaying && currentTrackProgressUpdatedAt > 0L)
+            {
+                double elapsed = Math.max(0D, (System.currentTimeMillis() - currentTrackProgressUpdatedAt) / 1000D);
+                position += Math.min(5D, elapsed);
+            }
+            float progress = duration > 0D
+                ? (float) Math.max(0D, Math.min(1D, position / duration)) : 0F;
+            int filledWidth = Math.round(textWidth * progress);
+            if (filledWidth > 0)
+            {
+                Graphics2D progressGraphics = (Graphics2D) g.create();
+                progressGraphics.clipRect(padding, 0, filledWidth, height);
+                progressGraphics.setColor(new Color(105, 220, 175));
+                progressGraphics.drawString(fittedTitle, padding, textY);
+                progressGraphics.dispose();
+            }
+
+            boolean enabled = pairingToken != null && !pairingToken.isEmpty();
+            int buttonHeight = Math.max(18, height - padding * 2);
+            int buttonY = (height - buttonHeight) / 2;
+            g.setColor(enabled ? new Color(255, 255, 255, 42) : new Color(120, 120, 120, 25));
+            g.fillRoundRect(buttonX, buttonY, buttonWidth, buttonHeight, 5, 5);
+            float buttonFontSize = Math.max(10F, Math.min(fontSize, buttonHeight - 5F));
+            g.setFont(g.getFont().deriveFont(buttonFontSize));
+            FontMetrics buttonMetrics = g.getFontMetrics();
             String label = "SKIP";
-            g.drawString(label, buttonX + (buttonWidth - metrics.stringWidth(label)) / 2,
-                (height - metrics.getHeight()) / 2 + metrics.getAscent());
+            g.setColor(enabled ? Color.WHITE : new Color(190, 190, 190));
+            g.drawString(label, buttonX + (buttonWidth - buttonMetrics.stringWidth(label)) / 2,
+                (height - buttonMetrics.getHeight()) / 2 + buttonMetrics.getAscent());
             g.dispose();
 
-            Rectangle bounds = getBounds();
-            skipButton = new Rectangle(bounds.x + buttonX, bounds.y + 4, buttonWidth, height - 8);
+            skipButton = new Rectangle(bounds.x + buttonX, bounds.y + buttonY, buttonWidth, buttonHeight);
             return new Dimension(width, height);
+        }
+
+        private String fitTitle(String value, FontMetrics metrics, int maxWidth)
+        {
+            if (maxWidth <= 0)
+            {
+                return "";
+            }
+            if (metrics.stringWidth(value) <= maxWidth)
+            {
+                return value;
+            }
+            String ellipsis = "...";
+            int end = value.length();
+            while (end > 0 && metrics.stringWidth(value.substring(0, end) + ellipsis) > maxWidth)
+            {
+                end--;
+            }
+            return end > 0 ? value.substring(0, end) + ellipsis : "";
         }
 
         private boolean isSkipButtonAt(java.awt.Point point)
@@ -988,6 +1042,10 @@ public class MennicaRadioPlugin extends Plugin
             currentTrackTitle = "";
             currentVideoId = "";
             currentTrackStartedAt = 0L;
+            currentTrackDuration = 0D;
+            currentTrackPosition = 0D;
+            currentTrackPlaying = false;
+            currentTrackProgressUpdatedAt = 0L;
             trackOverlayVisibleUntil = 0L;
             return;
         }
@@ -1045,6 +1103,10 @@ public class MennicaRadioPlugin extends Plugin
                         currentTrackTitle = "";
                         currentVideoId = "";
                         currentTrackStartedAt = 0L;
+                        currentTrackDuration = 0D;
+                        currentTrackPosition = 0D;
+                        currentTrackPlaying = false;
+                        currentTrackProgressUpdatedAt = 0L;
                         return;
                     }
 
@@ -1061,6 +1123,13 @@ public class MennicaRadioPlugin extends Plugin
                     currentTrackTitle = title;
                     currentVideoId = videoId;
                     currentTrackStartedAt = payload.has("startedAt") ? payload.get("startedAt").getAsLong() : 0L;
+                    currentTrackDuration = payload.has("duration") && !payload.get("duration").isJsonNull()
+                        ? payload.get("duration").getAsDouble() : 0D;
+                    currentTrackPosition = payload.has("currentTime") && !payload.get("currentTime").isJsonNull()
+                        ? payload.get("currentTime").getAsDouble() : 0D;
+                    currentTrackPlaying = payload.has("playing") && payload.get("playing").getAsBoolean();
+                    currentTrackProgressUpdatedAt = payload.has("progressUpdatedAt") && !payload.get("progressUpdatedAt").isJsonNull()
+                        ? payload.get("progressUpdatedAt").getAsLong() : 0L;
 
                     if (lastTrackKey == null)
                     {
