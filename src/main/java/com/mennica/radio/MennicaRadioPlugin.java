@@ -10,6 +10,9 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
+import java.awt.MultipleGradientPaint.CycleMethod;
+import java.awt.Paint;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.nio.charset.StandardCharsets;
@@ -571,7 +574,7 @@ public class MennicaRadioPlugin extends Plugin
         public Dimension render(Graphics2D graphics)
         {
             String title = currentTrackTitle;
-            boolean showTitle = config.trackOverlayTitleEnabled() && title != null && !title.isEmpty();
+            boolean showTitle = config.trackTitleAnnouncementsEnabled() && title != null && !title.isEmpty();
             boolean showSkip = config.trackOverlaySkipEnabled();
             if (!pairedBrowserActive || (!showTitle && !showSkip))
             {
@@ -581,12 +584,10 @@ public class MennicaRadioPlugin extends Plugin
             Rectangle bounds = getBounds();
             int width = Math.max(1, bounds.width);
             int height = Math.max(32, bounds.height);
-            int padding = Math.min(6, Math.max(3, height / 8));
+            int padding = 2;
             int gap = 4;
             float fontSize = getConfiguredTitleFontSize();
             Graphics2D g = (Graphics2D) graphics.create();
-            g.setColor(new Color(0, 0, 0, 38));
-            g.fillRoundRect(0, 0, width, height, 7, 7);
             String label = "SKIP";
             float buttonFontSize = 12F;
             g.setFont(graphics.getFont().deriveFont(buttonFontSize));
@@ -597,7 +598,7 @@ public class MennicaRadioPlugin extends Plugin
             int textWidth = 0;
             if (showTitle)
             {
-                g.setFont(graphics.getFont().deriveFont(fontSize));
+                g.setFont(new java.awt.Font(getConfiguredFontFamily(), graphics.getFont().getStyle(), Math.round(fontSize)));
                 FontMetrics titleMetrics = g.getFontMetrics();
                 String fittedTitle = fitTitle(title, titleMetrics, titleMaxWidth);
                 int textY = (height - titleMetrics.getHeight()) / 2 + titleMetrics.getAscent();
@@ -619,7 +620,7 @@ public class MennicaRadioPlugin extends Plugin
                     {
                         Graphics2D progressGraphics = (Graphics2D) g.create();
                         progressGraphics.clipRect(padding, 0, filledWidth, height);
-                        progressGraphics.setColor(new Color(105, 220, 175));
+                        progressGraphics.setPaint(getConfiguredProgressPaint(padding, padding + filledWidth));
                         progressGraphics.drawString(fittedTitle, padding, textY);
                         progressGraphics.dispose();
                     }
@@ -650,11 +651,52 @@ public class MennicaRadioPlugin extends Plugin
         {
             switch (config.trackOverlayFontSize())
             {
-                case Malenka: return 18F;
-                case Wienksza: return 24F;
-                case Durza: return 36F;
-                case Niedurza:
-                default: return 30F;
+                case Malenka: return 14F;
+                case Wienksza: return 16F;
+                case Niedurza: return 20F;
+                case Durza:
+                default: return 18F;
+            }
+        }
+
+        private String getConfiguredFontFamily()
+        {
+            switch (config.trackOverlayFontFamily())
+            {
+                case Serif: return java.awt.Font.SERIF;
+                case Monospaced: return java.awt.Font.MONOSPACED;
+                case Dialog: return java.awt.Font.DIALOG_INPUT;
+                case SansSerif:
+                default: return java.awt.Font.SANS_SERIF;
+            }
+        }
+
+        private Paint getConfiguredProgressPaint(int startX, int endX)
+        {
+            switch (config.trackOverlayProgressColor())
+            {
+                case Bialy:
+                    return Color.WHITE;
+                case Niebieski:
+                    return new Color(90, 170, 255);
+                case Teczowy:
+                    int width = Math.max(2, endX - startX);
+                    return new LinearGradientPaint(
+                        startX, 0, startX + width, 0,
+                        new float[] { 0F, 0.17F, 0.34F, 0.51F, 0.68F, 0.85F, 1F },
+                        new Color[] {
+                            new Color(255, 65, 65),
+                            new Color(255, 165, 45),
+                            new Color(255, 235, 65),
+                            new Color(65, 210, 105),
+                            new Color(65, 150, 255),
+                            new Color(145, 85, 235),
+                            new Color(235, 75, 185)
+                        },
+                        CycleMethod.NO_CYCLE);
+                case Zielony:
+                default:
+                    return new Color(105, 220, 175);
             }
         }
         private String fitTitle(String value, FontMetrics metrics, int maxWidth)
