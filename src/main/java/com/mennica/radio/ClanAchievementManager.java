@@ -213,7 +213,32 @@ final class ClanAchievementManager
                 sourceName = "Raid";
             }
         }
-pet block exact
+        else
+        {
+            playerName = extractPlayerName(message, " has a funny feeling like");
+            if (playerName.isEmpty())
+            {
+                playerName = extractPlayerName(message, " received a pet:");
+            }
+            if (playerName.isEmpty())
+            {
+                playerName = extractPlayerName(message, " has a pet:");
+            }
+            if (message.contains(" received a pet:"))
+            {
+                int marker = message.indexOf(" received a pet:");
+                int start = marker + " received a pet:".length();
+                int end = message.indexOf('.', start);
+                itemName = message.substring(start, end < 0 ? message.length() : end).trim();
+            }
+            else if (message.contains(" has a pet:"))
+            {
+                int marker = message.indexOf(" has a pet:");
+                int start = marker + " has a pet:".length();
+                int end = message.indexOf('.', start);
+                itemName = message.substring(start, end < 0 ? message.length() : end).trim();
+            }
+        }
 
         if (playerName.isEmpty())
         {
