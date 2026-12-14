@@ -10,64 +10,79 @@ import static org.junit.Assert.assertTrue;
 public class RareDropMessageParserTest
 {
     @Test
-    public void parsesOwnValuableDropGameMessage()
+    public void parsesClanRareDropBroadcast()
     {
         Optional<RareDropMessageParser.RareDrop> result =
-            RareDropMessageParser.parseOwnDrop(
-                ChatMessageType.GAMEMESSAGE,
-                "<col=ef1020>Valuable drop: Rune scimitar (25,600 coins)</col>"
+            RareDropMessageParser.parseClanDrop(
+                ChatMessageType.CLAN_MESSAGE,
+                "DebowyJacek received a drop Hallowfell 1,746,417 coins from Mad Angel."
             );
 
         assertTrue(result.isPresent());
-        assertEquals("Rune scimitar", result.get().getItemDescription());
-        assertEquals(25600L, result.get().getValue());
+        assertEquals("DebowyJacek", result.get().getPlayerName());
+        assertEquals("Hallowfell", result.get().getItemName());
+        assertEquals(1746417L, result.get().getValue());
+        assertEquals("Mad Angel", result.get().getSourceName());
     }
 
     @Test
-    public void rejectsClanMessageAboutAnotherPlayersDrop()
+    public void parsesMultiWordItemAndSource()
     {
         Optional<RareDropMessageParser.RareDrop> result =
-            RareDropMessageParser.parseOwnDrop(
+            RareDropMessageParser.parseClanDrop(
                 ChatMessageType.CLAN_MESSAGE,
-                "Alice received a drop: Rune scimitar (25,600 coins)."
+                "<col=ff0000>Alice received a drop Twisted bow 1,000,000 coins from The Great Olm.</col>"
             );
 
-        assertFalse(result.isPresent());
+        assertTrue(result.isPresent());
+        assertEquals("Alice", result.get().getPlayerName());
+        assertEquals("Twisted bow", result.get().getItemName());
+        assertEquals(1000000L, result.get().getValue());
+        assertEquals("The Great Olm", result.get().getSourceName());
     }
 
     @Test
-    public void rejectsClanChatPlayerMessage()
+    public void rejectsGuestClanMessage()
     {
-        Optional<RareDropMessageParser.RareDrop> result =
-            RareDropMessageParser.parseOwnDrop(
-                ChatMessageType.CLAN_CHAT,
-                "Alice: Valuable drop: Rune scimitar (25,600 coins)"
-            );
-
-        assertFalse(result.isPresent());
+        assertFalse(RareDropMessageParser.parseClanDrop(
+            ChatMessageType.CLAN_GUEST_MESSAGE,
+            "DebowyJacek received a drop Hallowfell 1,746,417 coins from Mad Angel."
+        ).isPresent());
     }
 
     @Test
-    public void rejectsUnrelatedGameMessage()
+    public void rejectsPlayerAuthoredClanChatMessage()
     {
-        Optional<RareDropMessageParser.RareDrop> result =
-            RareDropMessageParser.parseOwnDrop(
-                ChatMessageType.GAMEMESSAGE,
-                "You have been awarded 25,600 coins."
-            );
+        assertFalse(RareDropMessageParser.parseClanDrop(
+            ChatMessageType.CLAN_CHAT,
+            "DebowyJacek received a drop Hallowfell 1,746,417 coins from Mad Angel."
+        ).isPresent());
+    }
 
-        assertFalse(result.isPresent());
+    @Test
+    public void rejectsGameMessage()
+    {
+        assertFalse(RareDropMessageParser.parseClanDrop(
+            ChatMessageType.GAMEMESSAGE,
+            "DebowyJacek received a drop Hallowfell 1,746,417 coins from Mad Angel."
+        ).isPresent());
+    }
+
+    @Test
+    public void rejectsUnrelatedClanSystemMessage()
+    {
+        assertFalse(RareDropMessageParser.parseClanDrop(
+            ChatMessageType.CLAN_MESSAGE,
+            "A new clan member has joined."
+        ).isPresent());
     }
 
     @Test
     public void rejectsMalformedDropValue()
     {
-        Optional<RareDropMessageParser.RareDrop> result =
-            RareDropMessageParser.parseOwnDrop(
-                ChatMessageType.GAMEMESSAGE,
-                "Valuable drop: Rune scimitar (many coins)"
-            );
-
-        assertFalse(result.isPresent());
+        assertFalse(RareDropMessageParser.parseClanDrop(
+            ChatMessageType.CLAN_MESSAGE,
+            "DebowyJacek received a drop Hallowfell many coins from Mad Angel."
+        ).isPresent());
     }
 }
