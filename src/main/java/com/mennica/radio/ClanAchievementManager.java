@@ -230,7 +230,7 @@ final class ClanAchievementManager
             ? "" : client.getLocalPlayer().getName();
         JsonObject body = new JsonObject();
         body.addProperty("token", token);
-        body.addProperty("eventKey", sha256Hex(event.getTimestamp() + "|" + rawMessage));
+        body.addProperty("eventKey", sha256Hex(event.getTimestamp() + "|" + message));
         body.addProperty("category", category.name());
         body.addProperty("playerName", playerName);
         body.addProperty("localPlayerName", localPlayerName);
