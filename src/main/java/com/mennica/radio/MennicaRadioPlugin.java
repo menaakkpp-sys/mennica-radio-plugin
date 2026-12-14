@@ -258,43 +258,53 @@ public class MennicaRadioPlugin extends Plugin
         }
 
         String message = Text.removeTags(sanitized).trim();
-        if (message.isEmpty()
-            || ClanSystemMessageClassifier.classify(message) == ClanSystemMessageClassifier.SystemMessageType.NORMAL)
+        if (message.isEmpty())
+        {
+            return;
+        }
+
+        ClanSystemMessageClassifier.SystemMessageType category =
+            ClanSystemMessageClassifier.classify(message);
+        if (category == ClanSystemMessageClassifier.SystemMessageType.NORMAL)
         {
             return;
         }
 
         java.util.Optional<RareDropMessageParser.RareDrop> parsed =
-            RareDropMessageParser.parseClanDrop(event.getType(), sanitized);
+            category == ClanSystemMessageClassifier.SystemMessageType.DROP
+                ? RareDropMessageParser.parseClanDrop(event.getType(), sanitized)
+                : java.util.Optional.empty();
         String diagnostic;
-        if (parsed.isPresent())
+        if (category == ClanSystemMessageClassifier.SystemMessageType.DROP)
         {
-            RareDropMessageParser.RareDrop drop = parsed.get();
-            String localPlayerName = client.getLocalPlayer() == null
-                ? ""
-                : client.getLocalPlayer().getName();
-            boolean belongsToLocalPlayer = !localPlayerName.isEmpty()
-                && normalizePlayerName(localPlayerName).equals(normalizePlayerName(drop.getPlayerName()));
-            String ownership = belongsToLocalPlayer ? "YOUR DROP" : "OTHER PLAYER";
-            diagnostic = "DROP [" + ownership + "] " + drop.getPlayerName()
-                + " | " + drop.getItemName()
-                + " | " + String.format(java.util.Locale.ROOT, "%,d", drop.getValue()) + " GP"
-                + " | " + drop.getSourceName();
-            log.info("Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}",
-                drop.getPlayerName(), drop.getItemName(), drop.getValue(), drop.getSourceName(),
-                belongsToLocalPlayer);
-        }
-        else if (ClanSystemMessageClassifier.classify(message)
-            == ClanSystemMessageClassifier.SystemMessageType.ATTENDANCE
-            && message.contains("has left."))
-        {
-            diagnostic = "CLAN EVENT [PLAYER LEFT] " + message;
-            log.info("Clan member left: {}", message);
+            if (parsed.isPresent())
+            {
+                RareDropMessageParser.RareDrop drop = parsed.get();
+                String localPlayerName = client.getLocalPlayer() == null
+                    ? ""
+                    : client.getLocalPlayer().getName();
+                boolean belongsToLocalPlayer = !localPlayerName.isEmpty()
+                    && normalizePlayerName(localPlayerName).equals(normalizePlayerName(drop.getPlayerName()));
+                String ownership = belongsToLocalPlayer ? "YOUR DROP" : "OTHER PLAYER";
+                diagnostic = "DROP [" + ownership + "] " + drop.getPlayerName()
+                    + " | " + drop.getItemName()
+                    + " | " + String.format(java.util.Locale.ROOT, "%,d", drop.getValue()) + " GP"
+                    + " | " + drop.getSourceName();
+                log.info("Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}",
+                    drop.getPlayerName(), drop.getItemName(), drop.getValue(), drop.getSourceName(),
+                    belongsToLocalPlayer);
+            }
+            else
+            {
+                diagnostic = "DROP [PARSE FAILED] " + message;
+                log.warn("Clan drop category detected but details could not be parsed: {}", message);
+            }
         }
         else
         {
-            diagnostic = "UNRECOGNIZED CLAN SYSTEM MESSAGE: " + message;
-            log.debug("Unrecognized system Clan chat message: {}", message);
+            String label = category.name().replace('_', ' ');
+            diagnostic = "CLAN EVENT [" + label + "] " + message;
+            log.debug("Clan system event detected: category={}, message={}", category, message);
         }
 
         synchronized (rareDropDiagnostics)
