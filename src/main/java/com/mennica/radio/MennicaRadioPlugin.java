@@ -308,7 +308,7 @@ public class MennicaRadioPlugin extends Plugin
             setLayer(OverlayLayer.ABOVE_WIDGETS);
             setMovable(true);
             setResizable(true);
-            setPreferredSize(new Dimension(440, 270));
+            setPreferredSize(new Dimension(440, 450));
             setMinimumSize(300);
         }
 
@@ -323,7 +323,7 @@ public class MennicaRadioPlugin extends Plugin
             List<String> entries = getRareDropDiagnosticSnapshot();
             Rectangle bounds = getBounds();
             int width = Math.max(300, bounds.width);
-            int rowHeight = 38;
+            int rowHeight = 40;
             int height = 30 + Math.max(1, entries.size()) * rowHeight + 8;
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(new Color(18, 15, 12, 225));
@@ -350,14 +350,27 @@ public class MennicaRadioPlugin extends Plugin
                         : entry.startsWith("DROP [OTHER PLAYER]")
                             ? new Color(235, 205, 130)
                             : new Color(235, 145, 125));
-                    String visible = entry;
+                    String[] parts = entry.split(" \\| ", 4);
+                    String firstLine = parts.length > 0 ? parts[0] : entry;
+                    String secondLine = parts.length > 1
+                        ? String.join(" | ", java.util.Arrays.copyOfRange(parts, 1, parts.length))
+                        : "";
                     int maxWidth = width - 20;
                     FontMetrics metrics = g.getFontMetrics();
-                    while (visible.length() > 3 && metrics.stringWidth(visible) > maxWidth)
+                    while (firstLine.length() > 3 && metrics.stringWidth(firstLine) > maxWidth)
                     {
-                        visible = visible.substring(0, visible.length() - 4) + "...";
+                        firstLine = firstLine.substring(0, firstLine.length() - 4) + "...";
                     }
-                    g.drawString(visible, 10, y);
+                    while (secondLine.length() > 3 && metrics.stringWidth(secondLine) > maxWidth)
+                    {
+                        secondLine = secondLine.substring(0, secondLine.length() - 4) + "...";
+                    }
+                    g.drawString(firstLine, 10, y);
+                    if (!secondLine.isEmpty())
+                    {
+                        g.setColor(new Color(225, 225, 225));
+                        g.drawString(secondLine, 10, y + 14);
+                    }
                     y += rowHeight;
                 }
             }
