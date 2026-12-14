@@ -11,7 +11,7 @@ final class ClanSystemMessageClassifier
     {
         NORMAL, DROP, RAID_DROP, PET_DROP, PERSONAL_BEST, COLLECTION_LOG,
         QUESTS, PVP, ATTENDANCE, LEVEL_UP, COMBAT_ACHIEVEMENTS,
-        CLUE_DROP, DIARY, UNKNOWN
+        CLUE_DROP, DIARY, LOGIN, UNKNOWN
     }
 
     private ClanSystemMessageClassifier() {}
