@@ -245,6 +245,8 @@ final class ClanAchievementManager
         {
             return;
         }
+        final String shareItemName = itemName;
+        final long shareValueGp = valueGp;
         Request request = new Request.Builder()
             .url(base + "/api/clan/achievements/events")
             .header("Accept", "application/json")
@@ -285,7 +287,7 @@ final class ClanAchievementManager
                         boolean queued = pendingDrops.stream().anyMatch(drop -> drop.achievementId == achievementId);
                         if (!queued)
                         {
-                            pendingDrops.addLast(new PendingDrop(achievementId, shareToken, itemName, valueGp));
+                            pendingDrops.addLast(new PendingDrop(achievementId, shareToken, shareItemName, shareValueGp));
                         }
                     }
                 }
