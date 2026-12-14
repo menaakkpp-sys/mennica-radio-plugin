@@ -6,15 +6,17 @@ import java.util.regex.Pattern;
 import net.runelite.api.ChatMessageType;
 
 /**
- * Parses rare-drop broadcasts delivered to the clan chat.
- *
- * Only CLAN_MESSAGE is accepted. Guest-clan and player-authored messages
- * are intentionally ignored.
+ * Parses rare-drop broadcasts after RuneLite Clan chat message sanitization.
+ * Supports both the colon/parenthesized format used by current system
+ * broadcasts and the legacy plain-value format seen in earlier diagnostics.
  */
 final class RareDropMessageParser
 {
-    private static final Pattern CLAN_DROP = Pattern.compile(
-        "^(.+?) received a drop (.+?) ([0-9][0-9,]*) coins from (.+?)\\.?$"
+    private static final Pattern COLON_DROP = Pattern.compile(
+        "^(.+?) received a drop:\\s*(.+?)\\s*\\(([0-9][0-9,]*) coins\\)\\s+from\\s+(.+?)\\.?$"
+    );
+    private static final Pattern PLAIN_DROP = Pattern.compile(
+        "^(.+?) received a drop:?\\s+(.+?)\\s+([0-9][0-9,]*) coins from (.+?)\\.?$"
     );
 
     private RareDropMessageParser()
@@ -28,8 +30,12 @@ final class RareDropMessageParser
             return Optional.empty();
         }
 
-        String message = rawMessage.replaceAll("<[^>]*>", "").trim();
-        Matcher matcher = CLAN_DROP.matcher(message);
+        String message = TextForClanChat.clean(rawMessage).trim();
+        Matcher matcher = COLON_DROP.matcher(message);
+        if (!matcher.matches())
+        {
+            matcher = PLAIN_DROP.matcher(message);
+        }
         if (!matcher.matches())
         {
             return Optional.empty();
@@ -41,12 +47,10 @@ final class RareDropMessageParser
             String itemName = matcher.group(2).trim();
             long value = Long.parseLong(matcher.group(3).replace(",", ""));
             String sourceName = matcher.group(4).trim();
-
             if (playerName.isEmpty() || itemName.isEmpty() || sourceName.isEmpty() || value <= 0L)
             {
                 return Optional.empty();
             }
-
             return Optional.of(new RareDrop(playerName, itemName, value, sourceName));
         }
         catch (NumberFormatException exception)
@@ -70,24 +74,18 @@ final class RareDropMessageParser
             this.sourceName = sourceName;
         }
 
-        String getPlayerName()
-        {
-            return playerName;
-        }
+        String getPlayerName() { return playerName; }
+        String getItemName() { return itemName; }
+        long getValue() { return value; }
+        String getSourceName() { return sourceName; }
+    }
 
-        String getItemName()
+    private static final class TextForClanChat
+    {
+        static String clean(String message)
         {
-            return itemName;
-        }
-
-        long getValue()
-        {
-            return value;
-        }
-
-        String getSourceName()
-        {
-            return sourceName;
+            return MessageSanitizer.sanitize(message, ChatMessageType.CLAN_MESSAGE)
+                .replaceAll("<[^>]*>", "");
         }
     }
 }
