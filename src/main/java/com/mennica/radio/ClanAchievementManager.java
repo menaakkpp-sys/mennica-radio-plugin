@@ -88,7 +88,7 @@ final class ClanAchievementManager
             @Override
             public MouseEvent mousePressed(MouseEvent event)
             {
-                if (overlay != null && overlay.isShareButtonAt(event.getPoint()))
+                if (overlay != null && overlay.isShareButtonAtCanvasPoint(event.getPoint()))
                 {
                     pressed = true;
                     event.consume();
@@ -104,7 +104,7 @@ final class ClanAchievementManager
                     pressed = false;
                     event.consume();
                     if (event.getButton() == MouseEvent.BUTTON1 && overlay != null
-                        && overlay.isShareButtonAt(event.getPoint()))
+                        && overlay.isShareButtonAtCanvasPoint(event.getPoint()))
                     {
                         clientThread.invoke(ClanAchievementManager.this::captureNextDrop);
                     }
@@ -115,7 +115,7 @@ final class ClanAchievementManager
             @Override
             public MouseEvent mouseClicked(MouseEvent event)
             {
-                if (overlay != null && overlay.isShareButtonAt(event.getPoint()))
+                if (overlay != null && overlay.isShareButtonAtCanvasPoint(event.getPoint()))
                 {
                     event.consume();
                 }
@@ -480,7 +480,7 @@ final class ClanAchievementManager
         public Dimension render(Graphics2D graphics)
         {
             PendingDrop pending = peekPendingDrop();
-            if (pending == null)
+            if (pending == null || pending.screenshotInProgress)
             {
                 shareButton = new Rectangle();
                 return null;
@@ -516,11 +516,21 @@ final class ClanAchievementManager
             return new Dimension(width, height);
         }
 
-        private boolean isShareButtonAt(java.awt.Point point)
+        private boolean isShareButtonAtCanvasPoint(java.awt.Point point)
         {
             PendingDrop pending = peekPendingDrop();
-            return point != null && pending != null && !pending.screenshotInProgress
-                && shareButton.contains(point);
+            if (point == null || pending == null || pending.screenshotInProgress || shareButton.isEmpty())
+            {
+                return false;
+            }
+
+            // RuneLite mouse events use canvas coordinates, while the button
+            // rectangle is stored in overlay-local coordinates.
+            Rectangle overlayBounds = getBounds();
+            java.awt.Point localPoint = new java.awt.Point(
+                point.x - overlayBounds.x,
+                point.y - overlayBounds.y);
+            return shareButton.contains(localPoint);
         }
     }
 
