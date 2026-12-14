@@ -46,6 +46,19 @@ public class RareDropMessageParserTest
     }
 
     @Test
+    public void parsesRaidDropWithItemAndValue()
+    {
+        Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanRaidDrop(
+            ChatMessageType.CLAN_MESSAGE,
+            "DebowyJacek received special loot from a raid: Twisted bow (1,234,567 coins).");
+        assertTrue(result.isPresent());
+        assertEquals("DebowyJacek", result.get().getPlayerName());
+        assertEquals("Twisted bow", result.get().getItemName());
+        assertEquals(1234567L, result.get().getValue());
+        assertEquals("Raid", result.get().getSourceName());
+    }
+
+    @Test
     public void parsesLegacyDropFormat()
     {
         Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanDrop(
