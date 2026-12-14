@@ -34,6 +34,7 @@ import net.runelite.api.Client;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.MessageNode;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.gameval.InterfaceID;
@@ -218,6 +219,40 @@ public class MennicaRadioPlugin extends Plugin
         listenerRequestInFlight.set(false);
         trackRequestInFlight.set(false);
         discordRequestInFlight.set(false);
+    }
+
+    @Subscribe
+    public void onChatMessage(ChatMessage event)
+    {
+        if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
+        {
+            return;
+        }
+
+        RareDropMessageParser.parseClanDrop(event.getType(), event.getMessage()).ifPresent(drop ->
+        {
+            String localPlayerName = client.getLocalPlayer() == null
+                ? ""
+                : client.getLocalPlayer().getName();
+            boolean belongsToLocalPlayer = !localPlayerName.isEmpty()
+                && normalizePlayerName(localPlayerName).equals(normalizePlayerName(drop.getPlayerName()));
+
+            log.info(
+                "Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}",
+                drop.getPlayerName(),
+                drop.getItemName(),
+                drop.getValue(),
+                drop.getSourceName(),
+                belongsToLocalPlayer
+            );
+        });
+    }
+
+    private static String normalizePlayerName(String name)
+    {
+        return name == null
+            ? ""
+            : name.replace('_', ' ').trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
     }
 
     @Subscribe
