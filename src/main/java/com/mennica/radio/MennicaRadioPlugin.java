@@ -451,7 +451,7 @@ public class MennicaRadioPlugin extends Plugin
     private void simulateDropMessages(String playerName, boolean allTypes)
     {
         publishDiagnosticClanMessage(playerName,
-            playerName + " received a drop: Dragon warhammer (1,746,417 coins) from Test boss.");
+            playerName + " received a drop: Hallowfell (1,746,417 coins) from Mad Angel.");
         if (allTypes)
         {
             simulateRaidDropMessage(playerName);
