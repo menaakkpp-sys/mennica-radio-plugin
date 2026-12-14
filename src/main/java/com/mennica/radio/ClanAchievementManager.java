@@ -19,6 +19,8 @@ import java.util.Base64;
 import java.util.Deque;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
@@ -66,6 +68,7 @@ final class ClanAchievementManager
     @Inject private ImageCapture imageCapture;
 
     private final Deque<PendingDrop> pendingDrops = new ArrayDeque<>();
+    private final Set<String> simulatedMessages = ConcurrentHashMap.newKeySet();
     private DropShareOverlay overlay;
     private MouseAdapter mouseListener;
 
@@ -140,12 +143,26 @@ final class ClanAchievementManager
         }
     }
 
+    void markSimulatedMessage(String message)
+    {
+        if (message != null && !message.isEmpty())
+        {
+            simulatedMessages.add(message);
+        }
+    }
+
     void onChatMessage(ChatMessage event)
     {
         if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
         {
             return;
         }
+        if (event.getMessage() != null && simulatedMessages.remove(event.getMessage()))
+        {
+            log.debug("Skipping backend submission for a local Clan Chat diagnostic simulation.");
+            return;
+        }
+
         String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
         if (token == null || token.isEmpty())
         {
