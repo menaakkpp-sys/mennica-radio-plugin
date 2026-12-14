@@ -224,20 +224,11 @@ final class ClanAchievementManager
             {
                 playerName = extractPlayerName(message, " has a pet:");
             }
-            if (message.contains(" received a pet:"))
-            {
-                int marker = message.indexOf(" received a pet:");
-                int start = marker + " received a pet:".length();
-                int end = message.indexOf('.', start);
-                itemName = message.substring(start, end < 0 ? message.length() : end).trim();
-            }
-            else if (message.contains(" has a pet:"))
-            {
-                int marker = message.indexOf(" has a pet:");
-                int start = marker + " has a pet:".length();
-                int end = message.indexOf('.', start);
-                itemName = message.substring(start, end < 0 ? message.length() : end).trim();
-            }
+
+            // OSRS pet-drop broadcast: "Player has a funny feeling like
+            // they're being followed: Heron". The switch tag around the
+            // pronoun is removed by Text.removeTags; the pet name remains.
+            itemName = extractPetName(message);
             if (itemName.isEmpty())
             {
                 itemName = "Pet";
@@ -445,6 +436,30 @@ final class ClanAchievementManager
     private void notifyUser(String message)
     {
         clientThread.invoke(() -> client.addChatMessage(ChatMessageType.CONSOLE, "", message, null));
+    }
+
+    private static String extractPetName(String message)
+    {
+        if (message == null)
+        {
+            return "";
+        }
+        String[] markers = { " being followed:", " received a pet:", " has a pet:" };
+        for (String marker : markers)
+        {
+            int markerIndex = message.indexOf(marker);
+            if (markerIndex >= 0)
+            {
+                int start = markerIndex + marker.length();
+                int end = message.indexOf('.', start);
+                String name = message.substring(start, end < 0 ? message.length() : end).trim();
+                if (!name.isEmpty())
+                {
+                    return name;
+                }
+            }
+        }
+        return "";
     }
 
     private static String extractPlayerName(String message, String marker)
