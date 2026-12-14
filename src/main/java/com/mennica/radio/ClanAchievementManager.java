@@ -2,9 +2,11 @@ package com.mennica.radio;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -19,8 +21,6 @@ import java.util.Base64;
 import java.util.Deque;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
@@ -68,7 +68,6 @@ final class ClanAchievementManager
     @Inject private ImageCapture imageCapture;
 
     private final Deque<PendingDrop> pendingDrops = new ArrayDeque<>();
-    private final Set<String> simulatedMessages = ConcurrentHashMap.newKeySet();
     private DropShareOverlay overlay;
     private MouseAdapter mouseListener;
 
@@ -143,26 +142,12 @@ final class ClanAchievementManager
         }
     }
 
-    void markSimulatedMessage(String message)
-    {
-        if (message != null && !message.isEmpty())
-        {
-            simulatedMessages.add(message);
-        }
-    }
-
     void onChatMessage(ChatMessage event)
     {
         if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
         {
             return;
         }
-        if (event.getMessage() != null && simulatedMessages.remove(event.getMessage()))
-        {
-            log.debug("Skipping backend submission for a local Clan Chat diagnostic simulation.");
-            return;
-        }
-
         String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
         if (token == null || token.isEmpty())
         {
@@ -392,7 +377,8 @@ final class ClanAchievementManager
     private void captureNextDrop()
     {
         PendingDrop pending = peekPendingDrop();
-        if (pending == null || pending.screenshotInProgress)
+        if (pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled()
+            || pending.expiresAt <= System.currentTimeMillis())
         {
             return;
         }
@@ -470,48 +456,62 @@ final class ClanAchievementManager
         private DropShareOverlay()
         {
             super();
-            setPosition(OverlayPosition.TOP_RIGHT);
+            setPosition(OverlayPosition.BOTTOM_LEFT);
             setLayer(OverlayLayer.ABOVE_WIDGETS);
             setMovable(true);
-            setPreferredSize(new Dimension(360, 70));
+            setPreferredSize(new Dimension(92, 30));
         }
 
         @Override
         public Dimension render(Graphics2D graphics)
         {
             PendingDrop pending = peekPendingDrop();
-            if (pending == null || pending.screenshotInProgress)
+            if (pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled())
             {
                 shareButton = new Rectangle();
                 return null;
             }
-            Rectangle bounds = getBounds();
-            int width = Math.max(300, bounds.width);
-            int height = 68;
+
+            long remainingMs = pending.expiresAt - System.currentTimeMillis();
+            if (remainingMs <= 0L)
+            {
+                synchronized (pendingDrops)
+                {
+                    pendingDrops.removeIf(drop -> drop.achievementId == pending.achievementId);
+                }
+                shareButton = new Rectangle();
+                return null;
+            }
+
+            int width = 92;
+            int height = 30;
+            shareButton = new Rectangle(0, 2, 58, 25);
             Graphics2D g = (Graphics2D) graphics.create();
-            g.setColor(new Color(18, 15, 12, 225));
-            g.fillRoundRect(0, 0, width, height, 8, 8);
-            g.setColor(new Color(190, 135, 65));
-            g.drawRoundRect(0, 0, width - 1, height - 1, 8, 8);
-            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-            g.setColor(new Color(255, 205, 125));
-            g.drawString("MENNICA - DROP READY TO SHARE", 10, 18);
-            shareButton = new Rectangle(10, 28, width - 20, 27);
-            g.setColor(pending.screenshotInProgress ? new Color(65, 65, 65) : new Color(48, 86, 43));
-            g.fillRoundRect(shareButton.x, shareButton.y, shareButton.width, shareButton.height, 6, 6);
-            g.setColor(new Color(155, 220, 125));
-            g.drawRoundRect(shareButton.x, shareButton.y, shareButton.width, shareButton.height, 6, 6);
+            float hue = (System.currentTimeMillis() % 3600L) / 3600.0f;
+            Color accent = Color.getHSBColor(hue, 0.72f, 1.0f);
+            g.setColor(new Color(20, 20, 20, 220));
+            g.fillRoundRect(shareButton.x, shareButton.y, shareButton.width, shareButton.height, 5, 5);
+            g.setStroke(new BasicStroke(1.6f));
+            g.setColor(accent);
+            g.drawRoundRect(shareButton.x, shareButton.y, shareButton.width, shareButton.height, 5, 5);
             g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
             g.setColor(Color.WHITE);
-            String label = pending.screenshotInProgress
-                ? "CAPTURING / UPLOADING..."
-                : "UDOSTEPNIJ DROP: " + pending.itemName;
+            g.drawString("Share", 14, 19);
+
+            int seconds = (int) Math.ceil(remainingMs / 1000.0);
+            int diameter = 22;
+            int circleX = 66;
+            int circleY = 3;
+            g.setColor(new Color(25, 25, 25, 220));
+            g.fillOval(circleX, circleY, diameter, diameter);
+            g.setStroke(new BasicStroke(2.0f));
+            g.setColor(accent);
+            g.drawOval(circleX, circleY, diameter, diameter);
+            String countdown = Integer.toString(Math.max(0, seconds));
             FontMetrics metrics = g.getFontMetrics();
-            while (label.length() > 4 && metrics.stringWidth(label) > shareButton.width - 14)
-            {
-                label = label.substring(0, label.length() - 4) + "...";
-            }
-            g.drawString(label, shareButton.x + 7, shareButton.y + 18);
+            g.setColor(Color.WHITE);
+            g.drawString(countdown, circleX + (diameter - metrics.stringWidth(countdown)) / 2,
+                circleY + 15);
             g.dispose();
             return new Dimension(width, height);
         }
@@ -519,13 +519,12 @@ final class ClanAchievementManager
         private boolean isShareButtonAtCanvasPoint(java.awt.Point point)
         {
             PendingDrop pending = peekPendingDrop();
-            if (point == null || pending == null || pending.screenshotInProgress || shareButton.isEmpty())
+            if (point == null || pending == null || pending.screenshotInProgress
+                || !config.dropShareButtonEnabled() || pending.expiresAt <= System.currentTimeMillis()
+                || shareButton.isEmpty())
             {
                 return false;
             }
-
-            // RuneLite mouse events use canvas coordinates, while the button
-            // rectangle is stored in overlay-local coordinates.
             Rectangle overlayBounds = getBounds();
             java.awt.Point localPoint = new java.awt.Point(
                 point.x - overlayBounds.x,
@@ -541,6 +540,7 @@ final class ClanAchievementManager
         private final String itemName;
         @SuppressWarnings("unused")
         private final long valueGp;
+        private final long expiresAt;
         private volatile boolean screenshotInProgress;
 
         private PendingDrop(long achievementId, String shareToken, String itemName, long valueGp)
@@ -549,6 +549,7 @@ final class ClanAchievementManager
             this.shareToken = shareToken;
             this.itemName = itemName == null || itemName.isEmpty() ? "Drop" : itemName;
             this.valueGp = valueGp;
+            this.expiresAt = System.currentTimeMillis() + 10_000L;
         }
     }
 }

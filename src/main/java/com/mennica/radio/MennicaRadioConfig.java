@@ -133,6 +133,18 @@ public interface MennicaRadioConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "dropShareButtonEnabled",
+        name = "Przycisk wyslij drop",
+        description = "Show the temporary Share button when you receive an eligible Clan drop.",
+        section = radioSettings,
+        position = 14
+    )
+    default boolean dropShareButtonEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "connectToWebsite",
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",

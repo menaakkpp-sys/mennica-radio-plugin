@@ -443,7 +443,8 @@ public class MennicaRadioPlugin extends Plugin
         {
             simulatedClanMessages.add(message);
         }
-        clanAchievementManager.markSimulatedMessage(message);
+        // Keep the diagnostic label local, but let the achievement manager
+        // process this message exactly like a real Clan Chat system message.
         client.addChatMessage(ChatMessageType.CLAN_MESSAGE, playerName, message, playerName);
     }
 
