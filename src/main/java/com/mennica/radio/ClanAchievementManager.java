@@ -213,14 +213,7 @@ final class ClanAchievementManager
                 sourceName = "Raid";
             }
         }
-        else
-        {
-            playerName = extractPlayerName(message, " has a funny feeling like");
-            if (playerName.isEmpty())
-            {
-                playerName = extractPlayerName(message, " received a pet:");
-            }
-        }
+pet block exact
 
         if (playerName.isEmpty())
         {
