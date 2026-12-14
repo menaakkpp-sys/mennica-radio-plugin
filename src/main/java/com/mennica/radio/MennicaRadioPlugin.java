@@ -48,6 +48,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ScreenshotTaken;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.FontManager;
@@ -91,6 +92,7 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private MouseManager mouseManager;
     @Inject private OkHttpClient httpClient;
     @Inject private Gson gson;
+    @Inject private ClanAchievementManager clanAchievementManager;
 
     private ScheduledExecutorService scheduler;
     private final AtomicBoolean requestInFlight = new AtomicBoolean(false);
@@ -143,6 +145,7 @@ public class MennicaRadioPlugin extends Plugin
         overlayManager.add(trackOverlay);
         rareDropDiagnosticOverlay = new RareDropDiagnosticOverlay();
         overlayManager.add(rareDropDiagnosticOverlay);
+        clanAchievementManager.startUp();
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
@@ -232,6 +235,7 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void shutDown()
     {
+        clanAchievementManager.shutDown();
         if (scheduler != null)
         {
             scheduler.shutdownNow();
@@ -269,7 +273,14 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
+        clanAchievementManager.onChatMessage(event);
         processClanDiagnosticMessage(event.getType(), event.getMessage(), false);
+    }
+
+    @Subscribe
+    public void onScreenshotTaken(ScreenshotTaken event)
+    {
+        clanAchievementManager.onScreenshotTaken(event);
     }
 
     private void processClanDiagnosticMessage(ChatMessageType type, String rawMessage, boolean simulated)
