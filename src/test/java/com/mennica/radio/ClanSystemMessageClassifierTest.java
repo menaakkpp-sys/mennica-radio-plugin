@@ -15,6 +15,13 @@ public class ClanSystemMessageClassifierTest
     }
 
     @Test
+    public void recognizesClanMemberLeaveEvent()
+    {
+        assertEquals(ClanSystemMessageClassifier.SystemMessageType.ATTENDANCE,
+            ClanSystemMessageClassifier.classify("KAROL has left."));
+    }
+
+    @Test
     public void classifiesKnownClanSystemMessages()
     {
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.COLLECTION_LOG,
