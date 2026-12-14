@@ -121,6 +121,18 @@ public interface MennicaRadioConfig extends Config
     default TrackOverlayProgressColor trackOverlayProgressColor() { return TrackOverlayProgressColor.Zielony; }
 
     @ConfigItem(
+        keyName = "rareDropDiagnosticsEnabled",
+        name = "Pokazuj diagnostyke dropow",
+        description = "Show the last 10 system Clan chat messages (CLAN_MESSAGE) for rare-drop parser diagnostics.",
+        section = radioSettings,
+        position = 12
+    )
+    default boolean rareDropDiagnosticsEnabled()
+    {
+        return false;
+    }
+
+    @ConfigItem(
         keyName = "connectToWebsite",
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",
