@@ -33,6 +33,10 @@ public class ClanSystemMessageClassifierTest
             ClanSystemMessageClassifier.classify("Player has defeated another player"));
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
             ClanSystemMessageClassifier.classify("Player has a funny feeling like"));
+        assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
+            ClanSystemMessageClassifier.classify("Player received a pet: Rocky."));
+        assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
+            ClanSystemMessageClassifier.classify("Player has a pet: Rocky."));
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.LEVEL_UP,
             ClanSystemMessageClassifier.classify("Player has reached level 99"));
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.COMBAT_ACHIEVEMENTS,
