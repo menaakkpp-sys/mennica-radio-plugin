@@ -241,22 +241,31 @@ public class MennicaRadioPlugin extends Plugin
     @Subscribe
     public void onChatMessage(ChatMessage event)
     {
-        // CLAN_MESSAGE is the system Clan chat channel used for rare-drop broadcasts.
-        // Player-authored clan chat, guest chat and every other channel are ignored.
         if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE
             || !config.rareDropDiagnosticsEnabled())
         {
             return;
         }
 
-        String message = Text.removeTags(event.getMessage() == null ? "" : event.getMessage()).trim();
-        if (message.isEmpty())
+        // Follow the working Clan Chat Webhook approach: normalize RuneLite's
+        // variable tags first, then exclude player-authored messages by the
+        // same closing-colour-tag marker used by that plugin.
+        String sanitized = MessageSanitizer.sanitize(
+            event.getMessage() == null ? "" : event.getMessage(), event.getType());
+        if (sanitized.isEmpty() || sanitized.contains("</col>"))
+        {
+            return;
+        }
+
+        String message = Text.removeTags(sanitized).trim();
+        if (message.isEmpty()
+            || ClanSystemMessageClassifier.classify(message) == ClanSystemMessageClassifier.SystemMessageType.NORMAL)
         {
             return;
         }
 
         java.util.Optional<RareDropMessageParser.RareDrop> parsed =
-            RareDropMessageParser.parseClanDrop(event.getType(), event.getMessage());
+            RareDropMessageParser.parseClanDrop(event.getType(), sanitized);
         String diagnostic;
         if (parsed.isPresent())
         {
