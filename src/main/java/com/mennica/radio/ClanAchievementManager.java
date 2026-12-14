@@ -238,6 +238,10 @@ final class ClanAchievementManager
                 int end = message.indexOf('.', start);
                 itemName = message.substring(start, end < 0 ? message.length() : end).trim();
             }
+            if (itemName.isEmpty())
+            {
+                itemName = "Pet";
+            }
         }
 
         if (playerName.isEmpty())
