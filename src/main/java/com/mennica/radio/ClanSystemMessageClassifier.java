@@ -1,10 +1,9 @@
-/*
- * Classification logic adapted from Clan Chat Webhook.
- * Copyright (c) 2023, Joshua Blackman.
- * Licensed under the BSD 2-Clause License; see THIRD_PARTY_NOTICES.md.
- */
 package com.mennica.radio;
 
+/**
+ * Mirrors the system-message phrase checks used by Clan Chat Webhook.
+ * Classification is performed only for CLAN_MESSAGE events by the caller.
+ */
 final class ClanSystemMessageClassifier
 {
     enum SystemMessageType
@@ -19,8 +18,7 @@ final class ClanSystemMessageClassifier
     static SystemMessageType classify(String message)
     {
         if (message == null || message.isEmpty()) return SystemMessageType.NORMAL;
-        if (message.contains("received a drop:") || message.contains("received a drop "))
-            return SystemMessageType.DROP;
+        if (message.contains("received a drop:")) return SystemMessageType.DROP;
         if (message.contains("received special loot from a raid:")) return SystemMessageType.RAID_DROP;
         if (message.contains("has completed a quest:")) return SystemMessageType.QUESTS;
         if (message.contains("received a new collection log item:")) return SystemMessageType.COLLECTION_LOG;
