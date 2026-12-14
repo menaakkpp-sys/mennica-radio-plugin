@@ -438,7 +438,7 @@ final class ClanAchievementManager
         clientThread.invoke(() -> client.addChatMessage(ChatMessageType.CONSOLE, "", message, null));
     }
 
-    private static String extractPetName(String message)
+    static String extractPetName(String message)
     {
         if (message == null)
         {
