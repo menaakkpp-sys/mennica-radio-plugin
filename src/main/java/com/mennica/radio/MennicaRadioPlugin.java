@@ -23,6 +23,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.text.Normalizer;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -122,6 +126,8 @@ public class MennicaRadioPlugin extends Plugin
     private volatile long currentTrackProgressUpdatedAt = 0L;
     private volatile long trackOverlayVisibleUntil = 0L;
     private TrackOverlay trackOverlay;
+    private RareDropDiagnosticOverlay rareDropDiagnosticOverlay;
+    private final Deque<String> rareDropDiagnostics = new LinkedList<>();
     private MouseAdapter overlayMouseListener;
     private static final SecureRandom secureRandom = new SecureRandom();
 
@@ -135,6 +141,8 @@ public class MennicaRadioPlugin extends Plugin
         }
         trackOverlay = new TrackOverlay();
         overlayManager.add(trackOverlay);
+        rareDropDiagnosticOverlay = new RareDropDiagnosticOverlay();
+        overlayManager.add(rareDropDiagnosticOverlay);
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
@@ -210,6 +218,15 @@ public class MennicaRadioPlugin extends Plugin
             overlayManager.remove(trackOverlay);
             trackOverlay = null;
         }
+        if (rareDropDiagnosticOverlay != null)
+        {
+            overlayManager.remove(rareDropDiagnosticOverlay);
+            rareDropDiagnosticOverlay = null;
+        }
+        synchronized (rareDropDiagnostics)
+        {
+            rareDropDiagnostics.clear();
+        }
         if (overlayMouseListener != null)
         {
             mouseManager.unregisterMouseListener(overlayMouseListener);
@@ -224,28 +241,129 @@ public class MennicaRadioPlugin extends Plugin
     @Subscribe
     public void onChatMessage(ChatMessage event)
     {
-        if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
+        // CLAN_MESSAGE is the system Clan chat channel used for rare-drop broadcasts.
+        // Player-authored clan chat, guest chat and every other channel are ignored.
+        if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE
+            || !config.rareDropDiagnosticsEnabled())
         {
             return;
         }
 
-        RareDropMessageParser.parseClanDrop(event.getType(), event.getMessage()).ifPresent(drop ->
+        String message = Text.removeTags(event.getMessage() == null ? "" : event.getMessage()).trim();
+        if (message.isEmpty())
         {
+            return;
+        }
+
+        java.util.Optional<RareDropMessageParser.RareDrop> parsed =
+            RareDropMessageParser.parseClanDrop(event.getType(), event.getMessage());
+        String diagnostic;
+        if (parsed.isPresent())
+        {
+            RareDropMessageParser.RareDrop drop = parsed.get();
             String localPlayerName = client.getLocalPlayer() == null
                 ? ""
                 : client.getLocalPlayer().getName();
             boolean belongsToLocalPlayer = !localPlayerName.isEmpty()
                 && normalizePlayerName(localPlayerName).equals(normalizePlayerName(drop.getPlayerName()));
+            String ownership = belongsToLocalPlayer ? "YOUR DROP" : "OTHER PLAYER";
+            diagnostic = "DROP [" + ownership + "] " + drop.getPlayerName()
+                + " | " + drop.getItemName()
+                + " | " + String.format(java.util.Locale.ROOT, "%,d", drop.getValue()) + " GP"
+                + " | " + drop.getSourceName();
+            log.info("Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}",
+                drop.getPlayerName(), drop.getItemName(), drop.getValue(), drop.getSourceName(),
+                belongsToLocalPlayer);
+        }
+        else
+        {
+            diagnostic = "UNRECOGNIZED CLAN SYSTEM MESSAGE: " + message;
+            log.debug("Unrecognized system Clan chat message: {}", message);
+        }
 
-            log.info(
-                "Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}",
-                drop.getPlayerName(),
-                drop.getItemName(),
-                drop.getValue(),
-                drop.getSourceName(),
-                belongsToLocalPlayer
-            );
-        });
+        synchronized (rareDropDiagnostics)
+        {
+            rareDropDiagnostics.addFirst(toRuneLiteText(diagnostic));
+            while (rareDropDiagnostics.size() > 10)
+            {
+                rareDropDiagnostics.removeLast();
+            }
+        }
+    }
+
+    private List<String> getRareDropDiagnosticSnapshot()
+    {
+        synchronized (rareDropDiagnostics)
+        {
+            return new ArrayList<>(rareDropDiagnostics);
+        }
+    }
+
+    private class RareDropDiagnosticOverlay extends Overlay
+    {
+        private RareDropDiagnosticOverlay()
+        {
+            super(MennicaRadioPlugin.this);
+            setPosition(OverlayPosition.TOP_LEFT);
+            setLayer(OverlayLayer.ABOVE_WIDGETS);
+            setMovable(true);
+            setResizable(true);
+            setPreferredSize(new Dimension(440, 270));
+            setMinimumSize(new Dimension(300, 100));
+        }
+
+        @Override
+        public Dimension render(Graphics2D graphics)
+        {
+            if (!config.rareDropDiagnosticsEnabled())
+            {
+                return null;
+            }
+
+            List<String> entries = getRareDropDiagnosticSnapshot();
+            Rectangle bounds = getBounds();
+            int width = Math.max(300, bounds.width);
+            int rowHeight = 38;
+            int height = 30 + Math.max(1, entries.size()) * rowHeight + 8;
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setColor(new Color(18, 15, 12, 225));
+            g.fillRoundRect(0, 0, width, height, 8, 8);
+            g.setColor(new Color(190, 135, 65));
+            g.drawRoundRect(0, 0, width - 1, height - 1, 8, 8);
+            g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 13F));
+            g.setColor(new Color(255, 205, 125));
+            g.drawString("MENNICA - CLAN DROP DIAGNOSTICS (LAST 10)", 10, 19);
+            g.setFont(g.getFont().deriveFont(java.awt.Font.PLAIN, 11F));
+
+            if (entries.isEmpty())
+            {
+                g.setColor(Color.LIGHT_GRAY);
+                g.drawString("Waiting for system Clan chat messages...", 10, 48);
+            }
+            else
+            {
+                int y = 42;
+                for (String entry : entries)
+                {
+                    g.setColor(entry.startsWith("DROP [YOUR DROP]")
+                        ? new Color(120, 225, 145)
+                        : entry.startsWith("DROP [OTHER PLAYER]")
+                            ? new Color(235, 205, 130)
+                            : new Color(235, 145, 125));
+                    String visible = entry;
+                    int maxWidth = width - 20;
+                    FontMetrics metrics = g.getFontMetrics();
+                    while (visible.length() > 3 && metrics.stringWidth(visible) > maxWidth)
+                    {
+                        visible = visible.substring(0, visible.length() - 4) + "...";
+                    }
+                    g.drawString(visible, 10, y);
+                    y += rowHeight;
+                }
+            }
+            g.dispose();
+            return new Dimension(width, height);
+        }
     }
 
     private static String normalizePlayerName(String name)
