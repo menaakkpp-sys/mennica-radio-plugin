@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -130,6 +132,7 @@ public class MennicaRadioPlugin extends Plugin
     private TrackOverlay trackOverlay;
     private RareDropDiagnosticOverlay rareDropDiagnosticOverlay;
     private final Deque<String> rareDropDiagnostics = new LinkedList<>();
+    private final Set<String> simulatedClanMessages = new HashSet<>();
     private MouseAdapter overlayMouseListener;
     private static final SecureRandom secureRandom = new SecureRandom();
 
@@ -273,8 +276,13 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
+        boolean simulated;
+        synchronized (simulatedClanMessages)
+        {
+            simulated = event.getMessage() != null && simulatedClanMessages.remove(event.getMessage());
+        }
         clanAchievementManager.onChatMessage(event);
-        processClanDiagnosticMessage(event.getType(), event.getMessage(), false);
+        processClanDiagnosticMessage(event.getType(), event.getMessage(), simulated);
     }
 
     @Subscribe
@@ -407,8 +415,8 @@ public class MennicaRadioPlugin extends Plugin
 
     private void simulateDropMessages(String playerName, boolean allTypes)
     {
-        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE,
-            playerName + " received a drop: Dragon warhammer (1,746,417 coins) from Test boss.", true);
+        publishDiagnosticClanMessage(playerName,
+            playerName + " received a drop: Dragon warhammer (1,746,417 coins) from Test boss.");
         if (allTypes)
         {
             simulateRaidDropMessage(playerName);
@@ -418,14 +426,25 @@ public class MennicaRadioPlugin extends Plugin
 
     private void simulateRaidDropMessage(String playerName)
     {
-        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE,
-            playerName + " received special loot from a raid: Twisted bow (1,234,567 coins).", true);
+        publishDiagnosticClanMessage(playerName,
+            playerName + " received special loot from a raid: Twisted bow (1,234,567 coins).");
     }
 
     private void simulatePetDropMessage(String playerName)
     {
-        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE,
-            playerName + " has a funny feeling like they're being followed.", true);
+        publishDiagnosticClanMessage(playerName,
+            playerName + " has a funny feeling like they're being followed.");
+    }
+
+    private void publishDiagnosticClanMessage(String playerName, String message)
+    {
+        // Mark before adding the message: RuneLite may publish a ChatMessage event synchronously.
+        synchronized (simulatedClanMessages)
+        {
+            simulatedClanMessages.add(message);
+        }
+        clanAchievementManager.markSimulatedMessage(message);
+        client.addChatMessage(ChatMessageType.CLAN_MESSAGE, playerName, message, playerName);
     }
 
     private List<String> getRareDropDiagnosticSnapshot()
