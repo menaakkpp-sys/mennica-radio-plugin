@@ -360,9 +360,23 @@ public class MennicaRadioPlugin extends Plugin
         else if (category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
             || category == ClanSystemMessageClassifier.SystemMessageType.PET_DROP)
         {
-            String marker = category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
-                ? " received special loot from a raid:"
-                : " has a funny feeling like";
+            String marker;
+            if (category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP)
+            {
+                marker = " received special loot from a raid:";
+            }
+            else if (message.contains(" received a pet:"))
+            {
+                marker = " received a pet:";
+            }
+            else if (message.contains(" has a pet:"))
+            {
+                marker = " has a pet:";
+            }
+            else
+            {
+                marker = " has a funny feeling like";
+            }
             String playerName = extractPlayerName(message, marker);
             boolean mine = !playerName.isEmpty() && !localPlayerName.isEmpty()
                 && normalizePlayerName(localPlayerName).equals(normalizePlayerName(playerName));
