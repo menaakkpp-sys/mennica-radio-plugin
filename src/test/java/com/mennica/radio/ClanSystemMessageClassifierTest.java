@@ -34,6 +34,10 @@ public class ClanSystemMessageClassifierTest
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
             ClanSystemMessageClassifier.classify("Player has a funny feeling like"));
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
+            ClanSystemMessageClassifier.classify("Swirek14 has a funny feeling like they're being followed: Heron"));
+        assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
+            ClanSystemMessageClassifier.classify("Swirek14 has a funny feeling like <switch,int_p1,he's,she's,they're> being followed: Heron"));
+        assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
             ClanSystemMessageClassifier.classify("Player received a pet: Rocky."));
         assertEquals(ClanSystemMessageClassifier.SystemMessageType.PET_DROP,
             ClanSystemMessageClassifier.classify("Player has a pet: Rocky."));
