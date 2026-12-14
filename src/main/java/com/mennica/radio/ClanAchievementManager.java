@@ -586,7 +586,7 @@ final class ClanAchievementManager
             this.shareToken = shareToken;
             this.itemName = itemName == null || itemName.isEmpty() ? "Drop" : itemName;
             this.valueGp = valueGp;
-            this.expiresAt = System.currentTimeMillis() + 10_000L;
+            this.expiresAt = System.currentTimeMillis() + 60_000L;
         }
     }
 }
