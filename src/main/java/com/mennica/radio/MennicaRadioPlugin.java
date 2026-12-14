@@ -382,8 +382,11 @@ public class MennicaRadioPlugin extends Plugin
                 && normalizePlayerName(localPlayerName).equals(normalizePlayerName(playerName));
             String label = category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
                 ? "RAID DROP" : "PET DROP";
+            String petName = category == ClanSystemMessageClassifier.SystemMessageType.PET_DROP
+                ? extractDiagnosticPetName(message) : "";
             diagnostic = prefix + label + " [" + (mine ? "YOUR DROP" : "OTHER PLAYER") + "] "
-                + (playerName.isEmpty() ? message : playerName + " | " + message);
+                + (playerName.isEmpty() ? message : playerName
+                    + (petName.isEmpty() ? " | " : " | " + petName + " | ") + message);
         }
         else
         {
@@ -400,6 +403,30 @@ public class MennicaRadioPlugin extends Plugin
                 rareDropDiagnostics.removeLast();
             }
         }
+    }
+
+    private static String extractDiagnosticPetName(String message)
+    {
+        if (message == null)
+        {
+            return "";
+        }
+        String[] markers = { " being followed:", " received a pet:", " has a pet:" };
+        for (String marker : markers)
+        {
+            int markerIndex = message.indexOf(marker);
+            if (markerIndex >= 0)
+            {
+                int start = markerIndex + marker.length();
+                int end = message.indexOf('.', start);
+                String name = message.substring(start, end < 0 ? message.length() : end).trim();
+                if (!name.isEmpty())
+                {
+                    return name;
+                }
+            }
+        }
+        return "";
     }
 
     private static String extractPlayerName(String message, String marker)
@@ -468,7 +495,7 @@ public class MennicaRadioPlugin extends Plugin
     private void simulatePetDropMessage(String playerName)
     {
         publishDiagnosticClanMessage(playerName,
-            playerName + " has a funny feeling like they're being followed.");
+            playerName + " has a funny feeling like they're being followed: Heron.");
     }
 
     private void publishDiagnosticClanMessage(String playerName, String message)
