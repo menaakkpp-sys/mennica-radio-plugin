@@ -300,17 +300,19 @@ public class MennicaRadioPlugin extends Plugin
                     pendingPairToken = token;
                     pendingPairStartedAt = System.currentTimeMillis();
                     String pairUrl = serverBase + "/?mennicaPair=" + code;
-                    CompletableFuture.runAsync(() -> {
-                        try
-                        {
-                            LinkBrowser.browse(pairUrl);
-                        }
-                        catch (Exception exception)
-                        {
-                            log.warn("Could not open Mennica website for pairing", exception);
-                            notifyUser("Open the Mennica website to finish pairing: " + pairUrl);
-                        }
-                    });
+                    // Open the pairing URL immediately from the HTTP callback.
+                    // Do not queue this behind another async task: the pairing code is
+                    // already expiring on the server while the user waits for the page.
+                    try
+                    {
+                        LinkBrowser.browse(pairUrl);
+                        notifyUser("Pairing page opened. Turn on the website radio and confirm the connection.");
+                    }
+                    catch (Exception exception)
+                    {
+                        log.warn("Could not open Mennica website for pairing", exception);
+                        notifyUser("Open the Mennica website to finish pairing: " + pairUrl);
+                    }
                 }
                 finally
                 {
