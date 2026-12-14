@@ -146,11 +146,19 @@ public class MennicaRadioPlugin extends Plugin
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
+            private int diagnosticButtonPressed = -1;
 
             @Override
             public MouseEvent mousePressed(MouseEvent event)
             {
-                if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
+                int diagnosticButton = rareDropDiagnosticOverlay == null
+                    ? -1 : rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint());
+                if (diagnosticButton >= 0)
+                {
+                    diagnosticButtonPressed = diagnosticButton;
+                    event.consume();
+                }
+                else if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
                 {
                     skipMousePressed = true;
                     event.consume();
@@ -161,7 +169,21 @@ public class MennicaRadioPlugin extends Plugin
             @Override
             public MouseEvent mouseReleased(MouseEvent event)
             {
-                if (skipMousePressed)
+                if (diagnosticButtonPressed >= 0)
+                {
+                    int pressed = diagnosticButtonPressed;
+                    diagnosticButtonPressed = -1;
+                    event.consume();
+                    boolean activate = event.getButton() == MouseEvent.BUTTON1
+                        && rareDropDiagnosticOverlay != null
+                        && rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint()) == pressed;
+                    if (activate)
+                    {
+                        final int button = pressed;
+                        clientThread.invoke(() -> runDiagnosticSimulation(button));
+                    }
+                }
+                else if (skipMousePressed)
                 {
                     event.consume();
                     boolean activate = event.getButton() == MouseEvent.BUTTON1
@@ -178,7 +200,9 @@ public class MennicaRadioPlugin extends Plugin
             @Override
             public MouseEvent mouseClicked(MouseEvent event)
             {
-                if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
+                if ((rareDropDiagnosticOverlay != null
+                    && rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint()) >= 0)
+                    || (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint())))
                 {
                     event.consume();
                 }
@@ -241,17 +265,21 @@ public class MennicaRadioPlugin extends Plugin
     @Subscribe
     public void onChatMessage(ChatMessage event)
     {
-        if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE
-            || !config.rareDropDiagnosticsEnabled())
+        if (event == null)
+        {
+            return;
+        }
+        processClanDiagnosticMessage(event.getType(), event.getMessage(), false);
+    }
+
+    private void processClanDiagnosticMessage(ChatMessageType type, String rawMessage, boolean simulated)
+    {
+        if (type != ChatMessageType.CLAN_MESSAGE || !config.rareDropDiagnosticsEnabled())
         {
             return;
         }
 
-        // Follow the working Clan Chat Webhook approach: normalize RuneLite's
-        // variable tags first, then exclude player-authored messages by the
-        // same closing-colour-tag marker used by that plugin.
-        String sanitized = MessageSanitizer.sanitize(
-            event.getMessage() == null ? "" : event.getMessage(), event.getType());
+        String sanitized = MessageSanitizer.sanitize(rawMessage == null ? "" : rawMessage, type);
         if (sanitized.isEmpty() || sanitized.contains("</col>"))
         {
             return;
@@ -263,48 +291,58 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        // The webhook classifies the original ChatMessage payload, not its sanitized display text.
         ClanSystemMessageClassifier.SystemMessageType category =
-            ClanSystemMessageClassifier.classify(event.getMessage());
+            ClanSystemMessageClassifier.classify(rawMessage);
         if (category == ClanSystemMessageClassifier.SystemMessageType.NORMAL)
         {
             return;
         }
 
-        java.util.Optional<RareDropMessageParser.RareDrop> parsed =
-            category == ClanSystemMessageClassifier.SystemMessageType.DROP
-                ? RareDropMessageParser.parseClanDrop(event.getType(), sanitized)
-                : java.util.Optional.empty();
+        String localPlayerName = client.getLocalPlayer() == null
+            ? "" : client.getLocalPlayer().getName();
+        String prefix = simulated ? "TEST " : "";
         String diagnostic;
         if (category == ClanSystemMessageClassifier.SystemMessageType.DROP)
         {
+            java.util.Optional<RareDropMessageParser.RareDrop> parsed =
+                RareDropMessageParser.parseClanDrop(type, sanitized);
             if (parsed.isPresent())
             {
                 RareDropMessageParser.RareDrop drop = parsed.get();
-                String localPlayerName = client.getLocalPlayer() == null
-                    ? ""
-                    : client.getLocalPlayer().getName();
-                boolean belongsToLocalPlayer = !localPlayerName.isEmpty()
+                boolean mine = !localPlayerName.isEmpty()
                     && normalizePlayerName(localPlayerName).equals(normalizePlayerName(drop.getPlayerName()));
-                String ownership = belongsToLocalPlayer ? "YOUR DROP" : "OTHER PLAYER";
-                diagnostic = "DROP [" + ownership + "] " + drop.getPlayerName()
-                    + " | " + drop.getItemName()
+                diagnostic = prefix + "DROP [" + (mine ? "YOUR DROP" : "OTHER PLAYER") + "] "
+                    + drop.getPlayerName() + " | " + drop.getItemName()
                     + " | " + String.format(java.util.Locale.ROOT, "%,d", drop.getValue()) + " GP"
                     + " | " + drop.getSourceName();
-                log.info("Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}",
+                log.info("Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}, simulated={}",
                     drop.getPlayerName(), drop.getItemName(), drop.getValue(), drop.getSourceName(),
-                    belongsToLocalPlayer);
+                    mine, simulated);
             }
             else
             {
-                diagnostic = "DROP [PARSE FAILED] " + message;
+                diagnostic = prefix + "DROP [PARSE FAILED] " + message;
                 log.warn("Clan drop category detected but details could not be parsed: {}", message);
             }
+        }
+        else if (category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
+            || category == ClanSystemMessageClassifier.SystemMessageType.PET_DROP)
+        {
+            String marker = category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
+                ? " received special loot from a raid:"
+                : " has a funny feeling like";
+            String playerName = extractPlayerName(message, marker);
+            boolean mine = !playerName.isEmpty() && !localPlayerName.isEmpty()
+                && normalizePlayerName(localPlayerName).equals(normalizePlayerName(playerName));
+            String label = category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
+                ? "RAID DROP" : "PET DROP";
+            diagnostic = prefix + label + " [" + (mine ? "YOUR DROP" : "OTHER PLAYER") + "] "
+                + (playerName.isEmpty() ? message : playerName + " | " + message);
         }
         else
         {
             String label = category.name().replace('_', ' ');
-            diagnostic = "CLAN EVENT [" + label + "] " + message;
+            diagnostic = prefix + "CLAN EVENT [" + label + "] " + message;
             log.debug("Clan system event detected: category={}, message={}", category, message);
         }
 
@@ -318,6 +356,67 @@ public class MennicaRadioPlugin extends Plugin
         }
     }
 
+    private static String extractPlayerName(String message, String marker)
+    {
+        int markerIndex = message.indexOf(marker);
+        return markerIndex <= 0 ? "" : message.substring(0, markerIndex).trim();
+    }
+
+    private void runDiagnosticSimulation(int button)
+    {
+        if (!config.rareDropDiagnosticsEnabled())
+        {
+            return;
+        }
+        String localPlayerName = client.getLocalPlayer() == null
+            ? "" : client.getLocalPlayer().getName();
+        if (localPlayerName.isEmpty())
+        {
+            log.debug("Skipping Clan diagnostic simulation because the local player is unavailable.");
+            return;
+        }
+
+        if (button == 0)
+        {
+            simulateDropMessages(localPlayerName, false);
+        }
+        else if (button == 1)
+        {
+            simulateRaidDropMessage(localPlayerName);
+        }
+        else if (button == 2)
+        {
+            simulatePetDropMessage(localPlayerName);
+        }
+        else if (button == 3)
+        {
+            simulateDropMessages("DebowyJacek", true);
+        }
+    }
+
+    private void simulateDropMessages(String playerName, boolean allTypes)
+    {
+        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE,
+            playerName + " received a drop: Dragon warhammer (1,746,417 coins) from Test boss.", true);
+        if (allTypes)
+        {
+            simulateRaidDropMessage(playerName);
+            simulatePetDropMessage(playerName);
+        }
+    }
+
+    private void simulateRaidDropMessage(String playerName)
+    {
+        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE,
+            playerName + " received special loot from a raid: Twisted bow (1,234,567 coins).", true);
+    }
+
+    private void simulatePetDropMessage(String playerName)
+    {
+        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE,
+            playerName + " has a funny feeling like they're being followed.", true);
+    }
+
     private List<String> getRareDropDiagnosticSnapshot()
     {
         synchronized (rareDropDiagnostics)
@@ -328,6 +427,8 @@ public class MennicaRadioPlugin extends Plugin
 
     private class RareDropDiagnosticOverlay extends Overlay
     {
+        private final Rectangle[] testButtons = new Rectangle[4];
+
         private RareDropDiagnosticOverlay()
         {
             super(MennicaRadioPlugin.this);
@@ -351,7 +452,7 @@ public class MennicaRadioPlugin extends Plugin
             Rectangle bounds = getBounds();
             int width = Math.max(300, bounds.width);
             int rowHeight = 40;
-            int height = 30 + Math.max(1, entries.size()) * rowHeight + 8;
+            int height = 94 + Math.max(1, entries.size()) * rowHeight + 8;
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(new Color(18, 15, 12, 225));
             g.fillRoundRect(0, 0, width, height, 8, 8);
@@ -360,21 +461,40 @@ public class MennicaRadioPlugin extends Plugin
             g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 13F));
             g.setColor(new Color(255, 205, 125));
             g.drawString("MENNICA - CLAN DROP DIAGNOSTICS (LAST 10)", 10, 19);
+            g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 10F));
+            String[] buttonLabels = {
+                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)"
+            };
+            int buttonWidth = (width - 30) / 2;
+            for (int i = 0; i < testButtons.length; i++)
+            {
+                int column = i % 2;
+                int row = i / 2;
+                Rectangle button = new Rectangle(10 + column * (buttonWidth + 10),
+                    28 + row * 27, buttonWidth, 22);
+                testButtons[i] = button;
+                g.setColor(new Color(74, 49, 27));
+                g.fillRoundRect(button.x, button.y, button.width, button.height, 6, 6);
+                g.setColor(new Color(220, 165, 92));
+                g.drawRoundRect(button.x, button.y, button.width, button.height, 6, 6);
+                g.setColor(new Color(255, 225, 180));
+                g.drawString(buttonLabels[i], button.x + 7, button.y + 15);
+            }
             g.setFont(g.getFont().deriveFont(java.awt.Font.PLAIN, 11F));
 
             if (entries.isEmpty())
             {
                 g.setColor(Color.LIGHT_GRAY);
-                g.drawString("Waiting for system Clan chat messages...", 10, 48);
+                g.drawString("Waiting for system Clan chat messages...", 10, 101);
             }
             else
             {
-                int y = 42;
+                int y = 101;
                 for (String entry : entries)
                 {
-                    g.setColor(entry.startsWith("DROP [YOUR DROP]")
+                    g.setColor(entry.contains("[YOUR DROP]")
                         ? new Color(120, 225, 145)
-                        : entry.startsWith("DROP [OTHER PLAYER]")
+                        : entry.contains("[OTHER PLAYER]")
                             ? new Color(235, 205, 130)
                             : new Color(235, 145, 125));
                     String[] parts = entry.split(" \\| ", 4);
@@ -403,6 +523,22 @@ public class MennicaRadioPlugin extends Plugin
             }
             g.dispose();
             return new Dimension(width, height);
+        }
+
+        private int getTestButtonAt(java.awt.Point point)
+        {
+            if (!config.rareDropDiagnosticsEnabled() || point == null)
+            {
+                return -1;
+            }
+            for (int i = 0; i < testButtons.length; i++)
+            {
+                if (testButtons[i] != null && testButtons[i].contains(point))
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
     }
 
