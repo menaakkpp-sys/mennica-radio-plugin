@@ -152,14 +152,17 @@ public class MennicaRadioPlugin extends Plugin
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
+            private boolean diagnosticPanelPressed;
             private int diagnosticButtonPressed = -1;
 
             @Override
             public MouseEvent mousePressed(MouseEvent event)
             {
+                diagnosticPanelPressed = rareDropDiagnosticOverlay != null
+                    && rareDropDiagnosticOverlay.isPointInside(event.getPoint());
                 int diagnosticButton = rareDropDiagnosticOverlay == null
                     ? -1 : rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint());
-                if (diagnosticButton >= 0)
+                if (diagnosticPanelPressed)
                 {
                     diagnosticButtonPressed = diagnosticButton;
                     event.consume();
@@ -175,18 +178,28 @@ public class MennicaRadioPlugin extends Plugin
             @Override
             public MouseEvent mouseReleased(MouseEvent event)
             {
-                if (diagnosticButtonPressed >= 0)
+                if (diagnosticPanelPressed)
                 {
                     int pressed = diagnosticButtonPressed;
+                    diagnosticPanelPressed = false;
                     diagnosticButtonPressed = -1;
                     event.consume();
-                    boolean activate = event.getButton() == MouseEvent.BUTTON1
+                    boolean activate = pressed >= 0 && event.getButton() == MouseEvent.BUTTON1
                         && rareDropDiagnosticOverlay != null
                         && rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint()) == pressed;
                     if (activate)
                     {
                         final int button = pressed;
-                        clientThread.invoke(() -> runDiagnosticSimulation(button));
+                        clientThread.invoke(() -> {
+                            if (button == 4)
+                            {
+                                clearRareDropDiagnostics();
+                            }
+                            else
+                            {
+                                runDiagnosticSimulation(button);
+                            }
+                        });
                     }
                 }
                 else if (skipMousePressed)
@@ -207,7 +220,7 @@ public class MennicaRadioPlugin extends Plugin
             public MouseEvent mouseClicked(MouseEvent event)
             {
                 if ((rareDropDiagnosticOverlay != null
-                    && rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint()) >= 0)
+                    && rareDropDiagnosticOverlay.isPointInside(event.getPoint()))
                     || (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint())))
                 {
                     event.consume();
@@ -319,7 +332,7 @@ public class MennicaRadioPlugin extends Plugin
 
         String localPlayerName = client.getLocalPlayer() == null
             ? "" : client.getLocalPlayer().getName();
-        String prefix = simulated ? "TEST " : "";
+        String prefix = "";
         String diagnostic;
         if (category == ClanSystemMessageClassifier.SystemMessageType.DROP)
         {
@@ -379,6 +392,14 @@ public class MennicaRadioPlugin extends Plugin
     {
         int markerIndex = message.indexOf(marker);
         return markerIndex <= 0 ? "" : message.substring(0, markerIndex).trim();
+    }
+
+    private void clearRareDropDiagnostics()
+    {
+        synchronized (rareDropDiagnostics)
+        {
+            rareDropDiagnostics.clear();
+        }
     }
 
     private void runDiagnosticSimulation(int button)
@@ -458,7 +479,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private class RareDropDiagnosticOverlay extends Overlay
     {
-        private final Rectangle[] testButtons = new Rectangle[4];
+        private final Rectangle[] testButtons = new Rectangle[5];
 
         private RareDropDiagnosticOverlay()
         {
@@ -483,7 +504,7 @@ public class MennicaRadioPlugin extends Plugin
             Rectangle bounds = getBounds();
             int width = Math.max(300, bounds.width);
             int rowHeight = 40;
-            int height = 94 + Math.max(1, entries.size()) * rowHeight + 8;
+            int height = 121 + Math.max(1, entries.size()) * rowHeight + 8;
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(new Color(18, 15, 12, 225));
             g.fillRoundRect(0, 0, width, height, 8, 8);
@@ -494,7 +515,7 @@ public class MennicaRadioPlugin extends Plugin
             g.drawString("MENNICA - CLAN DROP DIAGNOSTICS (LAST 10)", 10, 19);
             g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 10F));
             String[] buttonLabels = {
-                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)"
+                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)", "RESET PANEL"
             };
             int buttonWidth = (width - 30) / 2;
             for (int i = 0; i < testButtons.length; i++)
@@ -516,11 +537,11 @@ public class MennicaRadioPlugin extends Plugin
             if (entries.isEmpty())
             {
                 g.setColor(Color.LIGHT_GRAY);
-                g.drawString("Waiting for system Clan chat messages...", 10, 101);
+                g.drawString("Waiting for system Clan chat messages...", 10, 128);
             }
             else
             {
-                int y = 101;
+                int y = 128;
                 for (String entry : entries)
                 {
                     g.setColor(entry.contains("[YOUR DROP]")
@@ -556,15 +577,36 @@ public class MennicaRadioPlugin extends Plugin
             return new Dimension(width, height);
         }
 
+        private java.awt.Point toLocalPoint(java.awt.Point point)
+        {
+            if (point == null)
+            {
+                return null;
+            }
+            Rectangle bounds = getBounds();
+            return new java.awt.Point(point.x - bounds.x, point.y - bounds.y);
+        }
+
+        private boolean isPointInside(java.awt.Point point)
+        {
+            if (!config.rareDropDiagnosticsEnabled() || point == null)
+            {
+                return false;
+            }
+            Rectangle bounds = getBounds();
+            return bounds.contains(point);
+        }
+
         private int getTestButtonAt(java.awt.Point point)
         {
             if (!config.rareDropDiagnosticsEnabled() || point == null)
             {
                 return -1;
             }
+            java.awt.Point local = toLocalPoint(point);
             for (int i = 0; i < testButtons.length; i++)
             {
-                if (testButtons[i] != null && testButtons[i].contains(point))
+                if (testButtons[i] != null && testButtons[i].contains(local))
                 {
                     return i;
                 }
