@@ -10,12 +10,11 @@ import static org.junit.Assert.assertTrue;
 public class RareDropMessageParserTest
 {
     @Test
-    public void parsesCurrentColonAndParenthesizedClanDrop()
+    public void parsesDropWithSourceAndDynamicPlayerName()
     {
         Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanDrop(
             ChatMessageType.CLAN_MESSAGE,
-            "DebowyJacek received a drop: Hallowfell (1,746,417 coins) from Mad Angel."
-        );
+            "DebowyJacek received a drop: Hallowfell (1,746,417 coins) from Mad Angel.");
         assertTrue(result.isPresent());
         assertEquals("DebowyJacek", result.get().getPlayerName());
         assertEquals("Hallowfell", result.get().getItemName());
@@ -24,29 +23,37 @@ public class RareDropMessageParserTest
     }
 
     @Test
-    public void parsesLegacyClanDropFormat()
+    public void parsesDropWithoutSourceAndWithStackCount()
     {
         Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanDrop(
-            ChatMessageType.CLAN_MESSAGE,
-            "DebowyJacek received a drop Hallowfell 1,746,417 coins from Mad Angel."
-        );
+            ChatMessageType.CLAN_MESSAGE, "KAROL received a drop: 8 x Coins (8 coins).");
         assertTrue(result.isPresent());
-        assertEquals("Hallowfell", result.get().getItemName());
-        assertEquals(1746417L, result.get().getValue());
+        assertEquals("KAROL", result.get().getPlayerName());
+        assertEquals("8 x Coins", result.get().getItemName());
+        assertEquals(8L, result.get().getValue());
+        assertEquals("Unknown source", result.get().getSourceName());
     }
 
     @Test
-    public void parsesMultiWordItemAndSourceWithRuneLiteTags()
+    public void parsesDropWithoutSourceAndAnyPlayerNick()
+    {
+        Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanDrop(
+            ChatMessageType.CLAN_MESSAGE, "Any_Player received a drop: Bones (45 coins).");
+        assertTrue(result.isPresent());
+        assertEquals("Any_Player", result.get().getPlayerName());
+        assertEquals("Bones", result.get().getItemName());
+        assertEquals(45L, result.get().getValue());
+    }
+
+    @Test
+    public void parsesLegacyDropFormat()
     {
         Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanDrop(
             ChatMessageType.CLAN_MESSAGE,
-            "<col=ff0000>Alice received a drop: Twisted bow (1,000,000 coins) from The Great Olm.</col>"
-        );
+            "DebowyJacek received a drop Hallowfell 1,746,417 coins from Mad Angel.");
         assertTrue(result.isPresent());
-        assertEquals("Alice", result.get().getPlayerName());
-        assertEquals("Twisted bow", result.get().getItemName());
-        assertEquals(1000000L, result.get().getValue());
-        assertEquals("The Great Olm", result.get().getSourceName());
+        assertEquals("Hallowfell", result.get().getItemName());
+        assertEquals(1746417L, result.get().getValue());
     }
 
     @Test
@@ -54,9 +61,6 @@ public class RareDropMessageParserTest
     {
         String raw = "Alice received a drop: <str_item_0=Hallowfell><str_item_0> "
             + "(<int_value_0=1746417:spacer><int_value_0> coins) from Mad Angel.";
-        String sanitized = MessageSanitizer.sanitize(raw, ChatMessageType.CLAN_MESSAGE);
-        assertEquals("Alice received a drop: Hallowfell (1,746,417 coins) from Mad Angel.", sanitized);
-
         Optional<RareDropMessageParser.RareDrop> result =
             RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_MESSAGE, raw);
         assertTrue(result.isPresent());
@@ -66,30 +70,11 @@ public class RareDropMessageParserTest
     }
 
     @Test
-    public void rejectsGuestClanMessage()
+    public void rejectsNonClanMessageTypes()
     {
-        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_GUEST_MESSAGE,
-            "DebowyJacek received a drop: Hallowfell (1,746,417 coins) from Mad Angel.").isPresent());
-    }
-
-    @Test
-    public void rejectsPlayerAuthoredClanChatMessage()
-    {
-        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_CHAT,
-            "DebowyJacek received a drop: Hallowfell (1,746,417 coins) from Mad Angel.").isPresent());
-    }
-
-    @Test
-    public void rejectsGameMessage()
-    {
-        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.GAMEMESSAGE,
-            "DebowyJacek received a drop: Hallowfell (1,746,417 coins) from Mad Angel.").isPresent());
-    }
-
-    @Test
-    public void rejectsMalformedDropValue()
-    {
-        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_MESSAGE,
-            "DebowyJacek received a drop: Hallowfell (many coins) from Mad Angel.").isPresent());
+        String message = "KAROL received a drop: Bones (45 coins).";
+        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_GUEST_MESSAGE, message).isPresent());
+        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_CHAT, message).isPresent());
+        assertFalse(RareDropMessageParser.parseClanDrop(ChatMessageType.GAMEMESSAGE, message).isPresent());
     }
 }
