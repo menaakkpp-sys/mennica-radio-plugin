@@ -263,8 +263,9 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
+        // The webhook classifies the original ChatMessage payload, not its sanitized display text.
         ClanSystemMessageClassifier.SystemMessageType category =
-            ClanSystemMessageClassifier.classify(message);
+            ClanSystemMessageClassifier.classify(event.getMessage());
         if (category == ClanSystemMessageClassifier.SystemMessageType.NORMAL)
         {
             return;
