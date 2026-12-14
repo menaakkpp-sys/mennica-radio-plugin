@@ -15,8 +15,12 @@ import net.runelite.api.ChatMessageType;
 
 final class MessageSanitizer
 {
-    private static final Pattern VALUE_TAG =
-        Pattern.compile("<(?<name>[a-z_]+_\\d+)(=(?<value>[^>]*)|:(?<format>\\w+))?>");
+    // RuneLite variable tags can define both a value and a formatter:
+    // <int_value_0=1746417:spacer>, followed by <int_value_0>.
+    // The formatter belongs to the definition, not necessarily the reference.
+    private static final Pattern VALUE_TAG = Pattern.compile(
+        "<([a-z_]+_\\d+)(?:=([^:>]*)?(?::(\\w+))?|:(\\w+))?>"
+    );
 
     private MessageSanitizer() {}
 
@@ -35,22 +39,27 @@ final class MessageSanitizer
 
     private static String resolveVariables(String message)
     {
-        Map<String, String> values = new HashMap<>();
+        Map<String, VariableValue> values = new HashMap<>();
         Matcher tag = VALUE_TAG.matcher(message);
         StringBuffer result = new StringBuffer();
         while (tag.find())
         {
-            String name = tag.group("name");
-            String value = tag.group("value");
+            String name = tag.group(1);
+            String value = tag.group(2);
+            String inlineFormat = tag.group(3);
+            String referenceFormat = tag.group(4);
             String replacement;
+
             if (value != null)
             {
-                values.put(name, value);
+                values.put(name, new VariableValue(value, inlineFormat));
                 replacement = "";
             }
             else if (values.containsKey(name))
             {
-                replacement = formatValue(values.get(name), tag.group("format"));
+                VariableValue stored = values.get(name);
+                String format = referenceFormat != null ? referenceFormat : stored.format;
+                replacement = formatValue(stored.value, format);
             }
             else
             {
@@ -69,5 +78,17 @@ final class MessageSanitizer
             return String.format(Locale.US, "%,d", new BigInteger(value));
         }
         return value;
+    }
+
+    private static final class VariableValue
+    {
+        private final String value;
+        private final String format;
+
+        private VariableValue(String value, String format)
+        {
+            this.value = value;
+            this.format = format;
+        }
     }
 }
