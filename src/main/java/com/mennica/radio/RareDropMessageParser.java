@@ -6,30 +6,30 @@ import java.util.regex.Pattern;
 import net.runelite.api.ChatMessageType;
 
 /**
- * Recognizes the local RuneLite game notification for a valuable drop.
+ * Parses rare-drop broadcasts delivered to the clan chat.
  *
- * Clan chat messages are deliberately rejected: seeing another player's
- * broadcast must never grant permission to publish a screenshot.
+ * Only CLAN_MESSAGE is accepted. Guest-clan and player-authored messages
+ * are intentionally ignored.
  */
 final class RareDropMessageParser
 {
-    private static final Pattern VALUABLE_DROP = Pattern.compile(
-        "^Valuable drop: (.+?) \\(([0-9,]+) coins\\)$"
+    private static final Pattern CLAN_DROP = Pattern.compile(
+        "^(.+?) received a drop (.+?) ([0-9][0-9,]*) coins from (.+?)\\.?$"
     );
 
     private RareDropMessageParser()
     {
     }
 
-    static Optional<RareDrop> parseOwnDrop(ChatMessageType type, String rawMessage)
+    static Optional<RareDrop> parseClanDrop(ChatMessageType type, String rawMessage)
     {
-        if (type != ChatMessageType.GAMEMESSAGE || rawMessage == null)
+        if (type != ChatMessageType.CLAN_MESSAGE || rawMessage == null)
         {
             return Optional.empty();
         }
 
         String message = rawMessage.replaceAll("<[^>]*>", "").trim();
-        Matcher matcher = VALUABLE_DROP.matcher(message);
+        Matcher matcher = CLAN_DROP.matcher(message);
         if (!matcher.matches())
         {
             return Optional.empty();
@@ -37,13 +37,17 @@ final class RareDropMessageParser
 
         try
         {
-            String itemDescription = matcher.group(1).trim();
-            long value = Long.parseLong(matcher.group(2).replace(",", ""));
-            if (itemDescription.isEmpty() || value < 0)
+            String playerName = matcher.group(1).trim();
+            String itemName = matcher.group(2).trim();
+            long value = Long.parseLong(matcher.group(3).replace(",", ""));
+            String sourceName = matcher.group(4).trim();
+
+            if (playerName.isEmpty() || itemName.isEmpty() || sourceName.isEmpty() || value <= 0L)
             {
                 return Optional.empty();
             }
-            return Optional.of(new RareDrop(itemDescription, value));
+
+            return Optional.of(new RareDrop(playerName, itemName, value, sourceName));
         }
         catch (NumberFormatException exception)
         {
@@ -53,23 +57,37 @@ final class RareDropMessageParser
 
     static final class RareDrop
     {
-        private final String itemDescription;
+        private final String playerName;
+        private final String itemName;
         private final long value;
+        private final String sourceName;
 
-        RareDrop(String itemDescription, long value)
+        RareDrop(String playerName, String itemName, long value, String sourceName)
         {
-            this.itemDescription = itemDescription;
+            this.playerName = playerName;
+            this.itemName = itemName;
             this.value = value;
+            this.sourceName = sourceName;
         }
 
-        String getItemDescription()
+        String getPlayerName()
         {
-            return itemDescription;
+            return playerName;
+        }
+
+        String getItemName()
+        {
+            return itemName;
         }
 
         long getValue()
         {
             return value;
+        }
+
+        String getSourceName()
+        {
+            return sourceName;
         }
     }
 }
