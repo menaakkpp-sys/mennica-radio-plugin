@@ -284,6 +284,13 @@ public class MennicaRadioPlugin extends Plugin
                 drop.getPlayerName(), drop.getItemName(), drop.getValue(), drop.getSourceName(),
                 belongsToLocalPlayer);
         }
+        else if (ClanSystemMessageClassifier.classify(message)
+            == ClanSystemMessageClassifier.SystemMessageType.ATTENDANCE
+            && message.contains("has left."))
+        {
+            diagnostic = "CLAN EVENT [PLAYER LEFT] " + message;
+            log.info("Clan member left: {}", message);
+        }
         else
         {
             diagnostic = "UNRECOGNIZED CLAN SYSTEM MESSAGE: " + message;
