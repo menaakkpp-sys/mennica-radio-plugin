@@ -309,7 +309,7 @@ public class MennicaRadioPlugin extends Plugin
             setMovable(true);
             setResizable(true);
             setPreferredSize(new Dimension(440, 270));
-            setMinimumSize(new Dimension(300, 100));
+            setMinimumSize(300);
         }
 
         @Override
