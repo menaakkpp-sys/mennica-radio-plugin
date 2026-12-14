@@ -52,12 +52,17 @@ public class RareDropMessageParserTest
     @Test
     public void resolvesClanMessageVariablesBeforeParsing()
     {
-        Optional<RareDropMessageParser.RareDrop> result = RareDropMessageParser.parseClanDrop(
-            ChatMessageType.CLAN_MESSAGE,
-            "Alice received a drop: <str_item_0=Hallowfell><str_item_0> (<int_value_0=1746417:spacer><int_value_0> coins) from Mad Angel."
-        );
+        String raw = "Alice received a drop: <str_item_0=Hallowfell><str_item_0> "
+            + "(<int_value_0=1746417:spacer><int_value_0> coins) from Mad Angel.";
+        String sanitized = MessageSanitizer.sanitize(raw, ChatMessageType.CLAN_MESSAGE);
+        assertEquals("Alice received a drop: Hallowfell (1,746,417 coins) from Mad Angel.", sanitized);
+
+        Optional<RareDropMessageParser.RareDrop> result =
+            RareDropMessageParser.parseClanDrop(ChatMessageType.CLAN_MESSAGE, raw);
         assertTrue(result.isPresent());
+        assertEquals("Hallowfell", result.get().getItemName());
         assertEquals(1746417L, result.get().getValue());
+        assertEquals("Mad Angel", result.get().getSourceName());
     }
 
     @Test
