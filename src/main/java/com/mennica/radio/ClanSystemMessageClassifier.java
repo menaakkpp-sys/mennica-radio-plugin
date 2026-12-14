@@ -28,7 +28,8 @@ final class ClanSystemMessageClassifier
         if (message.contains("has defeated") || message.contains("has been defeated by"))
             return SystemMessageType.PVP;
         if (message.contains("has a funny feeling like") || message.contains("received a pet:")
-            || message.contains("backpack:") || message.contains("something special:"))
+            || message.contains("has a pet:") || message.contains("backpack:")
+            || message.contains("something special:"))
             return SystemMessageType.PET_DROP;
         if ((message.contains("has reached") && (message.contains("level") || message.contains("XP")))
             || message.contains("has reached a total level of")) return SystemMessageType.LEVEL_UP;
