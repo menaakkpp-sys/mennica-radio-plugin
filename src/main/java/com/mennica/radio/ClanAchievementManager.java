@@ -453,7 +453,7 @@ final class ClanAchievementManager
         private DropShareOverlay()
         {
             super();
-            setPosition(OverlayPosition.TOP_LEFT);
+            setPosition(OverlayPosition.TOP_RIGHT);
             setLayer(OverlayLayer.ABOVE_WIDGETS);
             setMovable(true);
             setPreferredSize(new Dimension(360, 70));
