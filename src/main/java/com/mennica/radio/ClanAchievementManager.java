@@ -163,7 +163,8 @@ final class ClanAchievementManager
             ClanSystemMessageClassifier.classify(rawMessage);
         if (category != ClanSystemMessageClassifier.SystemMessageType.DROP
             && category != ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
-            && category != ClanSystemMessageClassifier.SystemMessageType.PET_DROP)
+            && category != ClanSystemMessageClassifier.SystemMessageType.PET_DROP
+            && category != ClanSystemMessageClassifier.SystemMessageType.COLLECTION_LOG)
         {
             return;
         }
@@ -212,6 +213,18 @@ final class ClanAchievementManager
                 playerName = extractPlayerName(message, " received special loot from a raid:");
                 sourceName = "Raid";
             }
+        }
+        else if (category == ClanSystemMessageClassifier.SystemMessageType.COLLECTION_LOG)
+        {
+            String marker = " received a new collection log item:";
+            playerName = extractPlayerName(message, marker);
+            int markerIndex = message.indexOf(marker);
+            if (markerIndex >= 0)
+            {
+                itemName = message.substring(markerIndex + marker.length()).trim()
+                    .replaceFirst("\\.$", "").trim();
+            }
+            sourceName = "Collection Log";
         }
         else
         {
