@@ -479,10 +479,29 @@ public class MennicaRadioPlugin extends Plugin
         }
     }
 
-    private void simulateCollectionLogMessage(String playerName)
+    private void simulateCollectionLogMessage(String ignoredPlayerName)
     {
-        publishDiagnosticClanMessage(playerName,
-            playerName + " received a new collection log item: Abyssal whip.");
+        String[] playerNames = {
+            "Zezima", "30zl", "Hallowfell", "MadAngel", "DebowyJacek",
+            "Lynx Titan", "B0aty", "Woox", "Settled", "J1mmy", "C Engineer",
+            "Framed", "Manked", "SoloMission", "Gnomonkey"
+        };
+        String[] itemNames = {
+            "Twisted bow", "Scythe of vitur", "Tumeken's shadow", "Elysian spirit shield",
+            "Dragon warhammer", "Abyssal whip", "Third-age pickaxe", "Pet dark core",
+            "Kree'arra", "Armadyl chestplate", "Bandos tassets", "Dragon claws",
+            "Kodai insignia", "Eternal gem", "Bloodhound", "Heron", "Tangleroot",
+            "Kalphite princess", "Mimic", "Giant squirrel", "Phoenix", "Chompy chick",
+            "Fish sack", "Dagon'hai robes", "Saradomin hilt", "Zamorakian spear",
+            "Onyx", "Enhanced crystal weapon seed", "Mutagen"
+        };
+        String playerName = playerNames[secureRandom.nextInt(playerNames.length)];
+        String itemName = itemNames[secureRandom.nextInt(itemNames.length)];
+        int totalEntries = 1530;
+        int entryNumber = 1 + secureRandom.nextInt(totalEntries);
+        String message = playerName + " received a new collection log item: "
+            + itemName + " (" + entryNumber + "/" + totalEntries + ")";
+        publishDiagnosticClanMessage(playerName, message);
     }
 
     private void simulateDropMessages(String playerName, boolean allTypes)
