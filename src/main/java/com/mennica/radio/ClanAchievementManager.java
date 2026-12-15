@@ -222,6 +222,7 @@ final class ClanAchievementManager
             if (markerIndex >= 0)
             {
                 itemName = message.substring(markerIndex + marker.length()).trim()
+                    .replaceFirst("\\s*\\(\\d+\\s*/\\s*\\d+\\)$", "")
                     .replaceFirst("\\.$", "").trim();
             }
             sourceName = "Collection Log";
