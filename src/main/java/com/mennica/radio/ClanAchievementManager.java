@@ -302,7 +302,7 @@ final class ClanAchievementManager
                         boolean queued = pendingDrops.stream().anyMatch(drop -> drop.achievementId == achievementId);
                         if (!queued)
                         {
-                            pendingDrops.addLast(new PendingDrop(achievementId, shareToken, shareItemName, shareValueGp));
+                            pendingDrops.addLast(new PendingDrop(achievementId, shareToken, shareItemName, shareValueGp, config.dropShareDurationSeconds()));
                         }
                     }
                 }
@@ -580,13 +580,13 @@ final class ClanAchievementManager
         private final long expiresAt;
         private volatile boolean screenshotInProgress;
 
-        private PendingDrop(long achievementId, String shareToken, String itemName, long valueGp)
+        private PendingDrop(long achievementId, String shareToken, String itemName, long valueGp, int durationSeconds)
         {
             this.achievementId = achievementId;
             this.shareToken = shareToken;
             this.itemName = itemName == null || itemName.isEmpty() ? "Drop" : itemName;
             this.valueGp = valueGp;
-            this.expiresAt = System.currentTimeMillis() + 60_000L;
+            this.expiresAt = System.currentTimeMillis() + Math.max(10, Math.min(120, durationSeconds)) * 1000L;
         }
     }
 }
