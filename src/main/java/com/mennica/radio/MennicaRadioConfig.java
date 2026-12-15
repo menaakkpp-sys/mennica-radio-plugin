@@ -3,6 +3,7 @@ package com.mennica.radio;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Range;
 import net.runelite.client.config.ConfigSection;
 
 @ConfigGroup("mennica-radio")
@@ -21,6 +22,13 @@ public interface MennicaRadioConfig extends Config
         position = 1
     )
     String chatChannels = "chatChannels";
+
+    @ConfigSection(
+        name = "Drop share settings",
+        description = "Configure Clan drop detection and screenshot sharing.",
+        position = 2
+    )
+    String dropShareSettings = "dropShareSettings";
 
     @ConfigItem(
         keyName = "enabled",
@@ -124,8 +132,8 @@ public interface MennicaRadioConfig extends Config
         keyName = "rareDropDiagnosticsEnabled",
         name = "Pokazuj diagnostyke dropow",
         description = "Show the last 10 system Clan chat messages (CLAN_MESSAGE) for rare-drop parser diagnostics.",
-        section = radioSettings,
-        position = 12
+        section = dropShareSettings,
+        position = 0
     )
     default boolean rareDropDiagnosticsEnabled()
     {
@@ -136,12 +144,25 @@ public interface MennicaRadioConfig extends Config
         keyName = "dropShareButtonEnabled",
         name = "Przycisk wyslij drop",
         description = "Show the temporary Share button when you receive an eligible Clan drop.",
-        section = radioSettings,
-        position = 14
+        section = dropShareSettings,
+        position = 1
     )
     default boolean dropShareButtonEnabled()
     {
         return true;
+    }
+
+    @Range(min = 10, max = 120)
+    @ConfigItem(
+        keyName = "dropShareDurationSeconds",
+        name = "Czas wyswietlania Share (sekundy)",
+        description = "How long the temporary Share button remains visible after an eligible drop.",
+        section = dropShareSettings,
+        position = 2
+    )
+    default int dropShareDurationSeconds()
+    {
+        return 60;
     }
 
     @ConfigItem(
