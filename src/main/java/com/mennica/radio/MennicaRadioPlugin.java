@@ -477,7 +477,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void simulateDropMessages(String playerName, boolean allTypes)
     {
-        long value = 1L + secureRandom.nextLong(2_000_000_000L);
+        long value = 1L + secureRandom.nextInt(2_000_000_000);
         publishDiagnosticClanMessage(playerName,
             playerName + " received a drop: Hallowfell (" 
                 + String.format(java.util.Locale.ROOT, "%,d", value) + " coins) from Mad Angel.");
@@ -490,7 +490,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void simulateRaidDropMessage(String playerName)
     {
-        long value = 1L + secureRandom.nextLong(2_000_000_000L);
+        long value = 1L + secureRandom.nextInt(2_000_000_000);
         publishDiagnosticClanMessage(playerName,
             playerName + " received special loot from a raid: Twisted bow ("
                 + String.format(java.util.Locale.ROOT, "%,d", value) + " coins).");
