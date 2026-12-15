@@ -191,7 +191,7 @@ public class MennicaRadioPlugin extends Plugin
                     {
                         final int button = pressed;
                         clientThread.invoke(() -> {
-                            if (button == 4)
+                            if (button == 5)
                             {
                                 clearRareDropDiagnostics();
                             }
@@ -473,6 +473,16 @@ public class MennicaRadioPlugin extends Plugin
         {
             simulateDropMessages("DebowyJacek", true);
         }
+        else if (button == 4)
+        {
+            simulateCollectionLogMessage(localPlayerName);
+        }
+    }
+
+    private void simulateCollectionLogMessage(String playerName)
+    {
+        publishDiagnosticClanMessage(playerName,
+            playerName + " received a new collection log item: Abyssal whip.");
     }
 
     private void simulateDropMessages(String playerName, boolean allTypes)
@@ -524,7 +534,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private class RareDropDiagnosticOverlay extends Overlay
     {
-        private final Rectangle[] testButtons = new Rectangle[5];
+        private final Rectangle[] testButtons = new Rectangle[6];
 
         private RareDropDiagnosticOverlay()
         {
@@ -560,7 +570,7 @@ public class MennicaRadioPlugin extends Plugin
             g.drawString("MENNICA - CLAN DROP DIAGNOSTICS (LAST 10)", 10, 19);
             g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 10F));
             String[] buttonLabels = {
-                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)", "RESET PANEL"
+                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)", "COLLECTION LOG", "RESET PANEL"
             };
             int buttonWidth = (width - 30) / 2;
             for (int i = 0; i < testButtons.length; i++)
