@@ -34,3 +34,8 @@ tasks.register('run', JavaExec) {
     jvmArgs '-ea'
     args '--developer-mode', '--debug'
 }
+
+// Package the existing Plugin Hub icon for offline sidebar use.
+tasks.named('processResources') {
+    from('icon.png') { into 'com/mennica/radio' }
+}
