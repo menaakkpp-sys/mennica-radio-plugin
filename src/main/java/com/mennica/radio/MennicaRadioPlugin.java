@@ -146,7 +146,7 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void startUp()
     {
-        PluginPanel sidebarPanel = new PluginPanel();
+        PluginPanel sidebarPanel = new PluginPanel() {};
         sidebarButton = NavigationButton.builder()
             .tooltip("Radio Mennica")
             .icon(ImageUtil.resizeImage(ImageUtil.loadImageResource(MennicaRadioPlugin.class, "icon.png"), 24, 24))
