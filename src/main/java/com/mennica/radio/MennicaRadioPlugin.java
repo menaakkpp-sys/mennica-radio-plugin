@@ -54,6 +54,10 @@ import net.runelite.client.events.ScreenshotTaken;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -85,6 +89,9 @@ public class MennicaRadioPlugin extends Plugin
     private static final String FIRST_LISTENER_MESSAGE =
         "Ktos rozkreca imprezke na Miednicy! PPM > Otworz Mennice!";
     private static final String WEBSITE_URL = "https://miednica.site";
+
+    @Inject private ClientToolbar clientToolbar;
+    private NavigationButton sidebarButton;
 
     @Inject private Client client;
     @Inject private ClientThread clientThread;
@@ -139,6 +146,15 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void startUp()
     {
+        PluginPanel sidebarPanel = new PluginPanel() {};
+        sidebarButton = NavigationButton.builder()
+            .tooltip("Radio Mennica")
+            .icon(ImageUtil.resizeImage(ImageUtil.loadImageResource(MennicaRadioPlugin.class, "icon.png"), 24, 24))
+            .priority(10)
+            .panel(sidebarPanel)
+            .build();
+        clientToolbar.addNavigation(sidebarButton);
+
         pairingToken = configManager.getConfiguration("mennica-radio", "skipPairingToken");
         if (pairingToken == null)
         {
@@ -251,6 +267,11 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void shutDown()
     {
+        if (sidebarButton != null)
+        {
+            clientToolbar.removeNavigation(sidebarButton);
+            sidebarButton = null;
+        }
         clanAchievementManager.shutDown();
         if (scheduler != null)
         {
