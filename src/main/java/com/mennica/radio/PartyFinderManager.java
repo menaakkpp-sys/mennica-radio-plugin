@@ -95,7 +95,7 @@ public class PartyFinderManager {
         executor = Executors.newSingleThreadScheduledExecutor();
         SwingUtilities.invokeLater(() -> {
             if (!running) return;
-            panel = new PluginPanel();
+            panel = new PluginPanel() {};
             panel.setLayout(new BorderLayout());
             JPanel top = new JPanel(new GridLayout(0,1,3,3));
             top.add(new JLabel("PARTY FINDER"));
