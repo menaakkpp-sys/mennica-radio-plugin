@@ -33,6 +33,10 @@ public class PartyFinderManager {
     private JPanel list;
     private JLabel status;
     private String token;
+    private String testToken;
+    private volatile String testParty;
+    private final Map<String,MessageNode> testMessages=new HashMap<>();
+    private final Map<String,String> testPrevious=new HashMap<>();
     private volatile boolean running;
     private final Set<String> hidden = new HashSet<>();
     private final Map<String,Long> reminders = new HashMap<>();
@@ -46,6 +50,12 @@ public class PartyFinderManager {
             byte[] bytes = new byte[32]; new SecureRandom().nextBytes(bytes);
             token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
             configManager.setConfiguration("mennica-radio","partyFinderToken",token);
+        }
+        testToken=configManager.getConfiguration("mennica-radio","partyFinderTestToken");
+        if(testToken==null || !testToken.matches("[A-Za-z0-9_-]{40,60}")) {
+            byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
+            testToken=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            configManager.setConfiguration("mennica-radio","partyFinderTestToken",testToken);
         }
         running = true;
         buttons = new net.runelite.client.ui.overlay.Overlay() {
@@ -87,7 +97,7 @@ public class PartyFinderManager {
                 if(e.getButton()==1 && (pressed=hit(e))!=null) e.consume(); return e;
             }
             @Override public java.awt.event.MouseEvent mouseReleased(java.awt.event.MouseEvent e) {
-                if(pressed!=null) {String action=pressed;pressed=null;e.consume();if(action.equals(hit(e))) {String id=action.substring(5);if(action.startsWith("join:")) submit("join",id,"",0);else hide(id);}} return e;
+                if(pressed!=null) {String action=pressed;pressed=null;e.consume();if(action.equals(hit(e))) {String id=action.substring(5);if(action.startsWith("join:")) {if(id.startsWith("test:")) submit("testJoin",id.substring(5),"",0);else submit("join",id,"",0);}else hide(id);}} return e;
             }
             @Override public java.awt.event.MouseEvent mouseClicked(java.awt.event.MouseEvent e) {if(hit(e)!=null)e.consume();return e;}
         };
@@ -137,12 +147,16 @@ public class PartyFinderManager {
     }
     private void request(String action,String id,String activity,int capacity,String name) {
         if(!running || !config.partyFinderEnabled()) return;
-        JsonObject body=new JsonObject(); body.addProperty("token",token); body.addProperty("action",action);
-        body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",name);
+        JsonObject body=new JsonObject(); boolean test=action.equals("testJoin")||action.equals("testLeave");
+        if(test && action.equals("testJoin") && !config.partyFinderTestMode()) return;
+        body.addProperty("token",test?testToken:token); body.addProperty("action",action.equals("testJoin")?"join":action.equals("testLeave")?"leave":action);
+        body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",test?"Test gracz":name);
         Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
         try(Response response=http.newCall(req).execute()) {
             if(!running) return;
             if(!response.isSuccessful() || response.body()==null) { showStatus("Blad API: "+response.code()); return; }
+            if(test) {testParty=action.equals("testJoin")?id:null;submit("list","","",0);return;}
+            if(!config.partyFinderTestMode() && testParty!=null) submit("testLeave",testParty,"",0);
             JsonArray parties=gson.fromJson(response.body().string(),JsonObject.class).getAsJsonArray("parties");
             if(parties==null) return;
             clientThread.invoke(() -> {if(running && config.partyFinderEnabled()) announce(parties);});
@@ -159,6 +173,20 @@ public class PartyFinderManager {
         for(JsonElement element:parties) {
             JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
             String text=line(p);
+            if(config.partyFinderTestMode() && p.get("owned").getAsBoolean()) {
+                String testId="test:"+id;
+                String testText=text+" ";
+                if(!hidden.contains(testId) && p.getAsJsonArray("members").size()<p.get("capacity").getAsInt() && !id.equals(testParty)) active.put(testText,testId);
+                if(!hidden.contains(testId)) {
+                    MessageNode old=testMessages.get(id);
+                    if(old==null || now-reminders.getOrDefault(testId,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
+                        testMessages.put(id,client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",testText,""));
+                        testPrevious.put(id,testText);reminders.put(testId,now);
+                    } else if(Objects.equals(old.getValue(),testPrevious.get(id))) {
+                        old.setValue(testText);old.setRuneLiteFormatMessage(null);testPrevious.put(id,testText);client.refreshChat();
+                    }
+                }
+            }
             if(hidden.contains(id)||p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()) continue;
             if(!p.get("joined").getAsBoolean()) active.put(text,id);
             if(now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
@@ -169,14 +197,14 @@ public class PartyFinderManager {
                 previous.put(id,text);
             }
         }
-        Set<String> ids=new HashSet<>(); for(JsonElement e:parties) ids.add(e.getAsJsonObject().get("id").getAsString()); reminders.keySet().retainAll(ids); messages.keySet().retainAll(ids); previous.keySet().retainAll(ids); hidden.retainAll(ids);
+        Set<String> ids=new HashSet<>(); for(JsonElement e:parties) {String id=e.getAsJsonObject().get("id").getAsString();ids.add(id);ids.add("test:"+id);} reminders.keySet().retainAll(ids); messages.keySet().retainAll(ids); previous.keySet().retainAll(ids); hidden.retainAll(ids);
     }
     public void addMenu(String text) {
         String id=active.get(text); if(id==null || hidden.contains(id)) return;
         client.createMenuEntry(-1).setOption("Dolacz do ekipy").setType(MenuAction.RUNELITE).onClick(e -> submit("join",id,"",0));
         client.createMenuEntry(-1).setOption("Ukryj ogloszenie").setType(MenuAction.RUNELITE).onClick(e -> hide(id));
     }
-    private void hide(String id) {clientThread.invoke(() -> {hidden.add(id); MessageNode n=messages.remove(id); if(n!=null && Objects.equals(n.getValue(),previous.get(id))) {n.setValue("");n.setRuneLiteFormatMessage(null);client.refreshChat();}});}
+    private void hide(String id) {clientThread.invoke(() -> {hidden.add(id); MessageNode n=id.startsWith("test:")?testMessages.remove(id.substring(5)):messages.remove(id); if(n!=null && Objects.equals(n.getValue(),id.startsWith("test:")?testPrevious.get(id.substring(5)):previous.get(id))) {n.setValue("");n.setRuneLiteFormatMessage(null);client.refreshChat();}});}
     private void render(JsonArray parties) {
         if(list==null) return;
         status.setText("Aktywne druzyny: "+parties.size()); list.removeAll();
@@ -189,6 +217,7 @@ public class PartyFinderManager {
             JButton action=new JButton(owned?"Anuluj":joined?"Opusc":"\u2713 Dolacz");
             action.setEnabled(owned||joined||p.getAsJsonArray("members").size()<p.get("capacity").getAsInt());
             action.addActionListener(e -> submit(owned?"cancel":joined?"leave":"join",id,"",0)); card.add(action);
+            if(owned && id.equals(testParty)) {JButton leaveTest=new JButton("Opusc jako Test gracz");leaveTest.addActionListener(e -> submit("testLeave",id,"",0));card.add(leaveTest);}
             JButton hide=new JButton("\u2717 Ukryj przypomnienia"); hide.addActionListener(e -> hide(id)); card.add(hide); list.add(card);
         }
         list.revalidate(); list.repaint();
