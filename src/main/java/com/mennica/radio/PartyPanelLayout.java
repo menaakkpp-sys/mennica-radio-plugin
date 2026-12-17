@@ -3,8 +3,8 @@ package com.mennica.radio;
 import java.awt.*;
 import javax.swing.*;
 
-/** Width-first sidebar layout: every row uses the actual viewport width, never an unbounded preferred width. */
-/**
+/** Width-first sidebar layout: every row uses the actual viewport width, never an unbounded preferred width.
+ *
  * Swing layout helpers for the recruitment sidebar. Calculate component sizes without changing recruitment data, network state or game state.
  */
 final class PartyPanelLayout

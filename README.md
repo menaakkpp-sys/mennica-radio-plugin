@@ -12,4 +12,13 @@ For clan achievement reporting, explicitly enable Wysylaj osiagniecia klanu and 
 
 The diagnostic generator remains in the developer branch, not in this release candidate. No automatic game input, world hopping, combat, outgoing game chat or game packet manipulation.
 
-See [PRIVACY.md](PRIVACY.md) and [PLUGIN_HUB_REVIEW.md](PLUGIN_HUB_REVIEW.md). BSD 2-Clause; see THIRD_PARTY_NOTICES.md.
+## Documentation
+
+- [User guide (Polish)](docs/INSTRUKCJA-PL.md)
+- [Architecture and source map](docs/ARCHITECTURE.md)
+- [Complete configuration reference](docs/CONFIGURATION.md)
+- [Network endpoints and schedules](docs/NETWORK.md)
+- [Privacy disclosure](PRIVACY.md)
+- [Plugin Hub review notes](PLUGIN_HUB_REVIEW.md)
+
+ BSD 2-Clause; see THIRD_PARTY_NOTICES.md.

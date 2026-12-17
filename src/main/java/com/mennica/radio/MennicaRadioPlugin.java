@@ -141,12 +141,26 @@ public class MennicaRadioPlugin extends Plugin
     private MouseAdapter overlayMouseListener;
     private static final SecureRandom secureRandom = new SecureRandom();
 
-    @Override
     /** Restore settings, install local UI, and start owned polling tasks. */
+    @Override
     protected void startUp()
     {
         serviceHttp = MennicaNetwork.client(httpClient);
         running = true;
+        restoreRadioSettings();
+        trackOverlay = new TrackOverlay();
+        overlayManager.add(trackOverlay);
+        clanAchievementManager.startUp();
+        partyFinderManager.start();
+        announcementBoardManager.start();
+        clanChatFilterManager.start();
+        registerTrackMouseListener();
+        startRadioPolling();
+    }
+
+    /** Migrate the existing color and pairing configuration before starting the feature modules. */
+    private void restoreRadioSettings()
+    {
         if ("Teczowy".equals(configManager.getConfiguration("mennica-radio", "trackOverlayProgressColor")))
         {
             configManager.setConfiguration("mennica-radio", "trackOverlayProgressColor", "Kolorowy");
@@ -165,12 +179,11 @@ public class MennicaRadioPlugin extends Plugin
             if (pairingToken.isEmpty()) configManager.setConfiguration("mennica-radio","connectToWebsite",false);
         }
         if (config.connectToWebsite() && pairingToken.isEmpty()) configManager.setConfiguration("mennica-radio","connectToWebsite",false);
-        trackOverlay = new TrackOverlay();
-        overlayManager.add(trackOverlay);
-        clanAchievementManager.startUp();
-        partyFinderManager.start();
-        announcementBoardManager.start();
-        clanChatFilterManager.start();
+    }
+
+    /** Install only the mouse actions owned by the radio overlay. */
+    private void registerTrackMouseListener()
+    {
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
@@ -214,6 +227,11 @@ public class MennicaRadioPlugin extends Plugin
             }
         };
         mouseManager.registerMouseListener(overlayMouseListener);
+    }
+
+    /** Register the existing radio jobs with their original intervals and initial delays. */
+    private void startRadioPolling()
+    {
         scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollIfEnabled, 3L,
             POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
@@ -230,8 +248,8 @@ public class MennicaRadioPlugin extends Plugin
         scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollRevocations, 1L, 5L, TimeUnit.SECONDS));
     }
 
-    @Override
     /** Stop producers first, remove UI/listeners, and cancel only this module's requests. */
+    @Override
     protected void shutDown()
     {
         running = false;

@@ -12,4 +12,9 @@ Base: party-finder 78d89312b9c73ef8f17a180edd320fa1d6245529. All main user featu
 
 References: https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features ; https://github.com/runelite/runelite/wiki/Plugin-Hub-Review ; https://github.com/runelite/example-plugin/blob/master/AGENTS.md ; https://github.com/runelite/plugin-hub/pull/22331 ; https://github.com/runelite/plugin-hub/pull/22366 ; https://github.com/pascalla/clan-chat-webhook
 
-Remaining: manual reviewer approval for clan-wide system achievement export, organizer world and native chat hooks; current warning update; server retention/access control audit; thorough source formatting and in-game verification. AI assistance: ChatGPT assisted implementation and documentation. No claim of Hub approval.
+Remaining: manual reviewer approval for clan-wide system achievement export, organizer world and native chat hooks; current warning update; server retention/access control audit; remaining detailed code and backend review, and in-game verification. AI assistance: ChatGPT assisted implementation and documentation. No claim of Hub approval.
+
+
+## Maintenance pass
+
+Expanded compact Java classes, added class and method responsibility comments, extracted radio startup helpers, and reused one restricted HTTP client per module lifecycle. See docs/ARCHITECTURE.md, docs/CONFIGURATION.md, docs/NETWORK.md and docs/INSTRUKCJA-PL.md. No polling schedules, visible layouts or supported feature categories were intentionally changed. No claim of independent runtime verification.

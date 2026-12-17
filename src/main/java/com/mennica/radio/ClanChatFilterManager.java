@@ -27,8 +27,8 @@ import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.overlay.*;
 import net.runelite.client.util.Text;
 
-/** Local, temporary allow-list for the player's own Clan Chat. No message is deleted. */
-/**
+/** Local, temporary allow-list for the player's own Clan Chat. No message is deleted.
+ *
  * Local Clan Chat visibility filter. Maintains a normalized name selection, optional saved configuration and a clear control. The chatFilterCheck callback changes visibility, not outgoing messages; no network calls.
  */
 public class ClanChatFilterManager

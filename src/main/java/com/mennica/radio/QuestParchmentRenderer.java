@@ -9,8 +9,8 @@ import net.runelite.api.Model;
 import net.runelite.api.TextureProvider;
 
 /** Renders the game's actual cache mesh once into a transparent overlay image.
- * No game widgets or global rasterizer state are modified. */
-/**
+ * No game widgets or global rasterizer state are modified.
+ *
  * Software rasterizer for the parchment model read by QuestJournalSkin. Projects model geometry, resolves texture colors and draws pixels using a depth buffer; no game interaction or external assets.
  */
 final class QuestParchmentRenderer
