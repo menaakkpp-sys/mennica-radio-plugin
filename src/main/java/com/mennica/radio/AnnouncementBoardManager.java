@@ -31,7 +31,11 @@ public class AnnouncementBoardManager {
     @Inject private SpriteManager sprites;
     @Inject private net.runelite.client.eventbus.EventBus eventBus;
     private QuestJournalSkin skin;
-    private boolean skinReady,modelReady;
+    private volatile boolean skinReady,modelReady;
+    private volatile boolean displayedFrame,dailyPending;
+    private long skinWaitStarted;
+    private String suppressedDay="";
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(AnnouncementBoardManager.class);
     private long skinRetry;
     private boolean showingList;
     @Inject private net.runelite.client.input.MouseManager mouseManager;
@@ -60,6 +64,7 @@ public class AnnouncementBoardManager {
     private String today(){return LocalDate.now(ZONE).toString();}
     public void start(){
         running=true;
+        skinReady=false;modelReady=false;displayedFrame=false;dailyPending=false;skinRetry=0;skinWaitStarted=0;
         skin=new QuestJournalSkin(client);
         eventBus.register(this);
         try{boardX=Integer.parseInt(settings.getConfiguration("mennica-radio","boardX"));boardY=Integer.parseInt(settings.getConfiguration("mennica-radio","boardY"));}catch(Exception ignored){}
@@ -103,14 +108,15 @@ public class AnnouncementBoardManager {
             navigation=NavigationButton.builder().tooltip("Tablica ogloszen").icon(icon).panel(panel).build();toolbar.addNavigation(navigation);
         });
         executor.scheduleWithFixedDelay(()->clientThread.invoke(()->{
-            if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN){close();return;}
-            if(config.announcementBoardDaily()&&!today().equals(settings.getConfiguration("mennica-radio","announcementBoardLastDay"))&&System.currentTimeMillis()>=retryAfter)load(false);
+            if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN){resetOpen();return;}
+            if(config.announcementBoardDaily()&&!open&&!loading&&!today().equals(suppressedDay)&&!today().equals(settings.getConfiguration("mennica-radio","announcementBoardLastDay"))&&System.currentTimeMillis()>=retryAfter&&client.getLocalPlayer()!=null)load(false);
         }),2,5,TimeUnit.SECONDS);
     }
-    private void close(){open=false;requestedOpen=false;}
+    private void resetOpen(){open=false;requestedOpen=false;dailyPending=false;displayedFrame=false;skinWaitStarted=0;}
+    private void close(){if(open)suppressedDay=today();resetOpen();}
     private synchronized void load(boolean manual){
         if(!running||!config.announcementBoardEnabled())return;
-        if(manual){requestedOpen=true;openedAt=System.currentTimeMillis();open=true;}
+        if(manual){requestedOpen=true;displayedFrame=false;skinWaitStarted=System.currentTimeMillis();openedAt=skinWaitStarted;open=true;}
         if(loading)return;
         loading=true;error="";
         executor.execute(()->{
@@ -124,8 +130,12 @@ public class AnnouncementBoardManager {
                     loading=false;
                     if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN)return;
                     events=Collections.unmodifiableList(result);page=0;scrollY=0;showingList=result.size()>1;error="";
-                    if(requestedOpen||(!manual&&(!result.isEmpty()||config.announcementBoardEmpty()))){openedAt=System.currentTimeMillis();open=true;}
-                    if(!manual||open)settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());
+                    if(requestedOpen||(!manual&&!today().equals(suppressedDay)&&(!result.isEmpty()||config.announcementBoardEmpty()))){
+                        if(!open){skinWaitStarted=System.currentTimeMillis();displayedFrame=false;}
+                        openedAt=System.currentTimeMillis();open=true;dailyPending=true;
+                    }else if(!manual&&result.isEmpty()&&!config.announcementBoardEmpty()){
+                        settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());
+                    }
                     requestedOpen=false;
                 });
             }catch(Exception e){loading=false;retryAfter=System.currentTimeMillis()+60000;if(requestedOpen){error="Nie udalo sie pobrac wydarzen.";requestedOpen=false;}}
@@ -134,13 +144,10 @@ public class AnnouncementBoardManager {
     @net.runelite.client.eventbus.Subscribe
     public void onClientTick(net.runelite.api.events.ClientTick event){
         if(!running||skin==null)return;
-        if(!open||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN){
-            skin.remove();modelReady=false;return;
+        if(!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null){
+            skin.remove();modelReady=false;resetOpen();return;
         }
-        // A genuine quest journal always takes precedence over our announcement window.
-        net.runelite.api.widgets.Widget actual=client.getWidget(net.runelite.api.gameval.InterfaceID.QuestjournalOverview.CONTAINER);
-        net.runelite.api.widgets.Widget old=client.getWidget(net.runelite.api.gameval.InterfaceID.Questjournal.CONTAINER);
-        if((actual!=null&&!actual.isHidden())||(old!=null&&!old.isHidden())){close();skin.remove();modelReady=false;return;}
+        // Warm the cache independently of the announcement HTTP response.
         if(!skinReady&&System.currentTimeMillis()>=skinRetry){
             skinRetry=System.currentTimeMillis()+1000;
             skinReady=skin.load();
@@ -148,14 +155,26 @@ public class AnnouncementBoardManager {
                 for(int id:new int[]{skin.closeSprite(),skin.backSprite()})if(id>=0)sprites.getSpriteAsync(id,0,img->{if(img!=null)art.put(id,img);});
             }
         }
+        if(!open){skin.remove();modelReady=false;return;}
+        net.runelite.api.widgets.Widget actual=client.getWidget(net.runelite.api.gameval.InterfaceID.QuestjournalOverview.CONTAINER);
+        net.runelite.api.widgets.Widget old=client.getWidget(net.runelite.api.gameval.InterfaceID.Questjournal.CONTAINER);
+        if((actual!=null&&!actual.isHidden())||(old!=null&&!old.isHidden())){close();skin.remove();modelReady=false;return;}
         if(skinReady&&skin.isModel()){
             Rectangle r=boardBounds();
-            modelReady=skin.syncModel(r.x,r.y,r.width,r.height);
+            modelReady=r.width>=220&&r.height>=220&&skin.syncModel(r.x,r.y,r.width,r.height);
+        }else modelReady=false;
+        if(displayedFrame&&dailyPending){
+            settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());dailyPending=false;
+            LOG.info("[Announcement board] First content frame completed; daily display recorded");
         }
     }
     private Rectangle boardBounds(){
-        int w=Math.min(512,Math.max(1,client.getCanvasWidth()-10)),h=Math.min(334,Math.max(1,client.getCanvasHeight()-10));
-        int x=Math.max(0,Math.min(client.getCanvasWidth()-w,boardX<0?(client.getCanvasWidth()-w)/2:boardX)),y=Math.max(0,Math.min(client.getCanvasHeight()-h,boardY<0?(client.getCanvasHeight()-h)/2:boardY));
+        Rectangle canvas=new Rectangle(0,0,Math.max(1,client.getCanvasWidth()),Math.max(1,client.getCanvasHeight()));
+        Rectangle viewport=new Rectangle(client.getViewportXOffset(),client.getViewportYOffset(),client.getViewportWidth(),client.getViewportHeight()).intersection(canvas);
+        Rectangle area=viewport.width>=220&&viewport.height>=220?viewport:canvas;
+        int w=Math.min(512,area.width),h=Math.min(334,area.height);
+        int x=Math.max(area.x,Math.min(area.x+area.width-w,boardX<0?area.x+(area.width-w)/2:boardX));
+        int y=Math.max(area.y,Math.min(area.y+area.height-h,boardY<0?area.y+(area.height-h)/2:boardY));
         return new Rectangle(x,y,w,h);
     }
     private String value(JsonObject e,String key){return e.has(key)&&!e.get(key).isJsonNull()?e.get(key).getAsString():"";}
@@ -226,9 +245,14 @@ public class AnnouncementBoardManager {
                 Rectangle r=boardBounds();int x=r.x,y=r.y,w=r.width,h=r.height;
                 if(w<220||h<220)return null;
                 if(!skinReady||skin==null||(skin.isModel()&&!modelReady)){
-                    textButton(g,"Zamknij",new Rectangle(x+w/2-45,y+h/2+8,90,25),this::close);
-                    g.setColor(Color.BLACK);g.fillRect(x+16,y+h/2-20,w-32,24);
-                    g.setColor(Color.WHITE);g.drawString("Wczytywanie oryginalnego Quest Journal...",x+24,y+h/2-4);
+                    frame=new Rectangle();header=new Rectangle();
+                    Rectangle notice=new Rectangle(x+12,y+h/2-32,w-24,72);
+                    g.setColor(new Color(28,25,20));g.fillRect(notice.x,notice.y,notice.width,notice.height);
+                    g.setColor(new Color(167,133,76));g.drawRect(notice.x,notice.y,notice.width-1,notice.height-1);
+                    g.setColor(Color.WHITE);
+                    String message=System.currentTimeMillis()-skinWaitStarted>10000?"Pergamin jeszcze niedostepny. Ponawiam ladowanie.":"Wczytywanie oryginalnego Quest Journal...";
+                    g.drawString(message,notice.x+8,notice.y+20);
+                    textButton(g,"Zamknij",new Rectangle(x+w/2-45,notice.y+34,90,25),this::close);
                     return null;
                 }
                 frame=r;header=new Rectangle(x+35,y+18,w-70,42);
@@ -293,6 +317,7 @@ public class AnnouncementBoardManager {
                     for(String line:desc){center(body,line,cx,cw,yy,RED);yy+=16;}
                     body.dispose();drawScrollbar(g,sx,sy,sh,total);
                 }
+                if(!loading)displayedFrame=true;
             }finally{g.dispose();}
             return null;
         }
