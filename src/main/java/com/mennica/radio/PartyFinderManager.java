@@ -346,8 +346,12 @@ public class PartyFinderManager {
         requestNotice=s;noticeUntil=System.currentTimeMillis()+8000;
         SwingUtilities.invokeLater(()->{if(status!=null)status.setText(s);});
     }
+    private static String plainChatText(String text,int limit) {
+        String safe=text.replace("<","").replace(">","").replaceAll("[\\p{Cntrl}]"," ").trim();
+        return safe.substring(0,Math.min(limit,safe.length()));
+    }
     private String line(JsonObject p) {
-        return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
+        return plainChatText(p.get("organizer").getAsString(),12)+" organizuje ekipe na "+plainChatText(p.get("activity").getAsString(),60)+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
     }
     private void announce(JsonArray parties) {
         if(client.getGameState()!=GameState.LOGGED_IN)return;

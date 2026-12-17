@@ -1645,7 +1645,7 @@ public class MennicaRadioPlugin extends Plugin
         ascii = Normalizer.normalize(ascii, Normalizer.Form.NFD)
             .replaceAll("\\p{M}+", "");
         // RuneLite's chat font does not reliably support emoji or other non-ASCII glyphs.
-        return ascii.replaceAll("[^\\x20-\\x7E]", "").trim();
+        return ascii.replaceAll("[^\\x20-\\x7E]", "").replace("<", "").replace(">", "").trim();
     }
 
     @Provides
