@@ -37,7 +37,7 @@ public class AnnouncementBoardManager {
     private volatile java.util.List<JsonObject> events=Collections.emptyList();
     private volatile int page;
     private int boardX=-1,boardY=-1;
-    private Point dragOffset;
+    private java.awt.Point dragOffset;
     private Rectangle header=new Rectangle(), frame=new Rectangle();
     private final Map<Rectangle,Runnable> hits=new LinkedHashMap<>();
     private static final ZoneId ZONE=ZoneId.of("Europe/Warsaw");
@@ -54,7 +54,7 @@ public class AnnouncementBoardManager {
         overlays.add(overlay);
         mouse=new net.runelite.client.input.MouseAdapter(){
             @Override public MouseEvent mousePressed(MouseEvent e){
-                synchronized(hits){if(e.getButton()!=1)return e;for(Map.Entry<Rectangle,Runnable> h:hits.entrySet())if(h.getKey().contains(e.getPoint())){e.consume();h.getValue().run();return e;}if(open&&header.contains(e.getPoint())){dragOffset=new Point(e.getX()-frame.x,e.getY()-frame.y);e.consume();}else if(open&&frame.contains(e.getPoint()))e.consume();}
+                synchronized(hits){if(e.getButton()!=1)return e;for(Map.Entry<Rectangle,Runnable> h:hits.entrySet())if(h.getKey().contains(e.getPoint())){e.consume();h.getValue().run();return e;}if(open&&header.contains(e.getPoint())){dragOffset=new java.awt.Point(e.getX()-frame.x,e.getY()-frame.y);e.consume();}else if(open&&frame.contains(e.getPoint()))e.consume();}
                 return e;
             }
             @Override public MouseEvent mouseDragged(MouseEvent e){if(dragOffset!=null){boardX=Math.max(0,e.getX()-dragOffset.x);boardY=Math.max(0,e.getY()-dragOffset.y);e.consume();}return e;}
