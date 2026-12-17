@@ -78,9 +78,18 @@ public class PartyFinderManager {
                         String id=active.get(net.runelite.client.util.Text.removeTags(w.getText()));
                         if(id==null || hidden.contains(id)) continue;
                         Rectangle b=w.getBounds();
-                        int x=clip.x+clip.width-38;
-                        for(net.runelite.api.widgets.Widget channel:children) {if(channel!=null && channel.getText()!=null && net.runelite.client.util.Text.removeTags(channel.getText()).equalsIgnoreCase("[Polska]") && Math.abs(channel.getBounds().y-b.y)<3) {x=channel.getBounds().x;break;}}
-                        if(x==clip.x+clip.width-38 && b.x+g.getFontMetrics().stringWidth(net.runelite.client.util.Text.removeTags(w.getText()))>=x) continue;
+                        // The clan prefix may be embedded in the same widget or rendered separately.
+                        int x=-1;
+                        String raw=net.runelite.client.util.Text.removeTags(w.getText());
+                        for(net.runelite.api.widgets.Widget channel:children) {
+                            if(channel==null || channel.getText()==null || channel.isHidden()) continue;
+                            String prefix=net.runelite.client.util.Text.removeTags(channel.getText()).trim();
+                            Rectangle cb=channel.getBounds();
+                            if(Math.abs(cb.y-b.y)<3 && cb.x<=b.x && prefix.matches("\\[[^\\]]+\\]") && !prefix.matches("\\[\\d{1,2}:\\d{2}(:\\d{2})?\\]")) {
+                                if(cb.width>=35 && cb.x+35<=b.x) x=cb.x;
+                            }
+                        }
+                        if(x<0) continue;
                         int y=b.y;
                         Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
                         if(!clip.contains(yes)||!clip.contains(no)) continue;
