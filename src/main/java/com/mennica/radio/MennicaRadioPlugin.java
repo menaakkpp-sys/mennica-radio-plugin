@@ -69,8 +69,7 @@ import net.runelite.client.util.Text;
  */
 @PluginDescriptor(
     name = "Radio Mennica",
-    description = "Radio, voluntary clan recruitment, announcements, and local chat tools for the Mennica clan",
-    enabledByDefault = false
+    description = "Radio, voluntary clan recruitment, announcements, and local chat tools for the Mennica clan"
 )
 public class MennicaRadioPlugin extends Plugin
 {
