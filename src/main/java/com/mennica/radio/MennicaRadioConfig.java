@@ -159,7 +159,7 @@ public interface MennicaRadioConfig extends Config
         return false;
     }
 
-    @ConfigItem(keyName = "rareDropDiagnosticsEnabled", name = "Pokazuj diagnostyke dropow", description = "Local diagnostic panel for clan system events. Test simulations are local only.", section = dropShareSettings, position = 4)
+    @ConfigItem(keyName = "rareDropDiagnosticsEnabled", name = "Pokazuj diagnostyke dropow", description = "Developer diagnostic panel: injects simulated local Clan Chat system events through the real achievement pipeline. If reporting is enabled, test achievements may appear on the website and Discord.", section = dropShareSettings, position = 4)
     default boolean rareDropDiagnosticsEnabled()
     {
         return true;
