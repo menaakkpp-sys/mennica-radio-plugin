@@ -6,6 +6,9 @@ import java.util.regex.Pattern;
 import net.runelite.api.ChatMessageType;
 
 /** Parses rare-drop broadcasts after RuneLite Clan chat message sanitization. */
+/**
+ * Pure parsing of supported normal and raid drop formats into player, item, value and source; malformed or unsupported messages produce an empty result.
+ */
 final class RareDropMessageParser
 {
     private static final Pattern COLON_DROP = Pattern.compile(

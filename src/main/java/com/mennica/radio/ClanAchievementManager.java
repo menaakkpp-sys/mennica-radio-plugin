@@ -63,6 +63,8 @@ final class ClanAchievementManager
     @Inject private OverlayManager overlayManager;
     @Inject private MouseManager mouseManager;
     @Inject private OkHttpClient httpClient;
+    // Reuse the restricted client throughout this module's active lifecycle.
+    private OkHttpClient serviceHttp;
     @Inject private Gson gson;
     @Inject private ImageCapture imageCapture;
 
@@ -78,6 +80,7 @@ final class ClanAchievementManager
 
     void startUp()
     {
+        serviceHttp = MennicaNetwork.client(httpClient);
         running = true;
         overlay = new DropShareOverlay();
         overlayManager.add(overlay);
@@ -145,6 +148,7 @@ final class ClanAchievementManager
         }
     }
 
+    /** Clear pending sharing state when relevant consent is withdrawn. */
     void onPrivacySettingsChanged()
     {
         if (!config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled())
@@ -154,6 +158,7 @@ final class ClanAchievementManager
         }
     }
 
+    /** Gate the selected clan and consent, classify the system event and send the parsed payload. */
     void onChatMessage(ChatMessage event)
     {
         if (!running || !config.clanAchievementsEnabled() || event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
@@ -297,7 +302,7 @@ final class ClanAchievementManager
             .header("Accept", "application/json")
             .post(RequestBody.create(JSON, gson.toJson(body)))
             .build();
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -345,6 +350,7 @@ final class ClanAchievementManager
         });
     }
 
+    /** Upload only the screenshot matching the pending manual share request. */
     void onScreenshotTaken(ScreenshotTaken event)
     {
         if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled()) return;
@@ -381,7 +387,7 @@ final class ClanAchievementManager
                 .header("Accept", "application/json")
                 .post(RequestBody.create(JSON, gson.toJson(body)))
                 .build();
-            MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+            serviceHttp.newCall(request).enqueue(new Callback()
             {
                 @Override
                 public void onFailure(Call call, IOException exception)
@@ -419,6 +425,7 @@ final class ClanAchievementManager
         }
     }
 
+    /** Start capture only after an eligible user click and current consent checks. */
     private void captureNextDrop()
     {
         PendingDrop pending = peekPendingDrop();

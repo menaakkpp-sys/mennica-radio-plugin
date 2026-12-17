@@ -20,6 +20,7 @@ final class MennicaNetwork
         return BASE.equals(value) ? BASE : "";
     }
 
+    /** Derive the restricted HTTP client once during module startup, not per request. */
     static OkHttpClient client(OkHttpClient injected)
     {
         return injected.newBuilder().followRedirects(false).followSslRedirects(false).build();
@@ -30,6 +31,7 @@ final class MennicaNetwork
         return new Request.Builder().header("User-Agent", USER_AGENT).tag(owner);
     }
 
+    /** Cancel only requests whose owner tag matches the supplied module. */
     static void cancelCalls(OkHttpClient client, Object owner)
     {
         for (Call call : client.dispatcher().queuedCalls())

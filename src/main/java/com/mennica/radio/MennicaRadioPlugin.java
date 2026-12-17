@@ -64,6 +64,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import net.runelite.client.util.Text;
 
+/**
+ * Entry point and radio coordinator. Owns plugin lifecycle, pairing, revocation, radio polling and the track overlay; delegates clan features to their managers. Game state and chat changes use ClientThread. Network callbacks must respect the current pairing and running flag.
+ */
 @PluginDescriptor(
     name = "Radio Mennica",
     description = "Radio, voluntary clan recruitment, announcements, and local chat tools for the Mennica clan",
@@ -87,6 +90,8 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private OverlayManager overlayManager;
     @Inject private MouseManager mouseManager;
     @Inject private OkHttpClient httpClient;
+    // Reuse the restricted client throughout this module's active lifecycle.
+    private OkHttpClient serviceHttp;
     @Inject private Gson gson;
     @Inject private ClanAchievementManager clanAchievementManager;
     @Inject private PartyFinderManager partyFinderManager;
@@ -137,8 +142,10 @@ public class MennicaRadioPlugin extends Plugin
     private static final SecureRandom secureRandom = new SecureRandom();
 
     @Override
+    /** Restore settings, install local UI, and start owned polling tasks. */
     protected void startUp()
     {
+        serviceHttp = MennicaNetwork.client(httpClient);
         running = true;
         if ("Teczowy".equals(configManager.getConfiguration("mennica-radio", "trackOverlayProgressColor")))
         {
@@ -224,6 +231,7 @@ public class MennicaRadioPlugin extends Plugin
     }
 
     @Override
+    /** Stop producers first, remove UI/listeners, and cancel only this module's requests. */
     protected void shutDown()
     {
         running = false;
@@ -281,6 +289,7 @@ public class MennicaRadioPlugin extends Plugin
         clanAchievementManager.onScreenshotTaken(event);
     }
 
+    /** Apply settings changes and handle explicit connection/disconnection. */
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
@@ -313,6 +322,7 @@ public class MennicaRadioPlugin extends Plugin
         }
     }
 
+    /** Persist a token until the server confirms revocation; keep secrets out of logs. */
     private synchronized void queueRevocation(String token)
     {
         if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) return;
@@ -323,6 +333,7 @@ public class MennicaRadioPlugin extends Plugin
         configManager.setConfiguration("mennica-radio","revocationTokens",String.join(",",tokens));
     }
 
+    /** Invalidate local controls immediately and queue server-side token revocation. */
     private synchronized void disconnectRadio()
     {
         queueRevocation(pairingToken);
@@ -340,6 +351,7 @@ public class MennicaRadioPlugin extends Plugin
         if (running) notifyUser("Radio rozlaczone. Cofniecie tokena zostanie potwierdzone przez serwer.");
     }
 
+    /** Retry the first queued token without requiring an active radio pairing. */
     private void pollRevocations()
     {
         if (!running || !revokeInFlight.compareAndSet(false,true)) return;
@@ -349,7 +361,7 @@ public class MennicaRadioPlugin extends Plugin
         body.addProperty("token",token);
         Request request = MennicaNetwork.request(this).url(MennicaNetwork.BASE+"/api/radio/plugin/pair/revoke")
             .post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override public void onFailure(Call call,IOException exception) { revokeInFlight.set(false); }
             @Override public void onResponse(Call call,Response response) throws IOException
@@ -398,6 +410,7 @@ public class MennicaRadioPlugin extends Plugin
         if(nick.matches("[A-Za-z0-9 _-]{1,12}"))radioPlayerNick=nick;
     }
 
+    /** Generate a fresh random code and token and open the browser confirmation page. */
     private synchronized void startPairing()
     {
         if (!running || !config.connectToWebsite() || !pairingToken.isEmpty()) return;
@@ -444,7 +457,7 @@ public class MennicaRadioPlugin extends Plugin
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
 
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -493,6 +506,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Wait for confirmation of the exact pending request; persist only the matching token. */
     private void pollPairingStatus()
     {
         String code = pendingPairCode;
@@ -518,7 +532,7 @@ public class MennicaRadioPlugin extends Plugin
         }
         url = url.newBuilder().addQueryParameter("codeHash", sha256Hex(code)).build();
         Request request = MennicaNetwork.request(this).url(url).header("Accept", "application/json").get().build();
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -569,6 +583,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Refresh paired listener state and publish a changed game nickname. */
     private void pollPairedBrowserStatus()
     {
         if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty())
@@ -600,7 +615,7 @@ public class MennicaRadioPlugin extends Plugin
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -653,6 +668,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Submit a user-triggered vote for the current video and playback instance. */
     private void submitSkipVote()
     {
         if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty() || !pairedBrowserActive)
@@ -680,7 +696,7 @@ public class MennicaRadioPlugin extends Plugin
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -948,6 +964,7 @@ public class MennicaRadioPlugin extends Plugin
         }
     }
 
+    /** Consume new radio announcements using the event cursor. */
     private void pollIfEnabled()
     {
         if (!running || !config.enabled() || requestInFlight.get())
@@ -979,7 +996,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1066,6 +1083,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Consume listener changes independently of the track feed. */
     private void pollListenerCountIfEnabled()
     {
         if (!running || !config.enabled() || !config.listenerCountAnnouncementsEnabled())
@@ -1105,7 +1123,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1195,6 +1213,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Consume Discord announcement events and add local notifications. */
     private void pollDiscordAnnouncementsIfEnabled()
     {
         if (!running || !config.enabled() || !config.discordAnnouncementsEnabled()
@@ -1234,7 +1253,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1311,6 +1330,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Read vote counts for the current paired playback instance. */
     private void pollSkipStatusIfEnabled()
     {
         if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty()
@@ -1343,7 +1363,7 @@ public class MennicaRadioPlugin extends Plugin
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1391,6 +1411,7 @@ public class MennicaRadioPlugin extends Plugin
         });
     }
 
+    /** Update only the stored local track-announcement message node. */
     private void updateTrackAnnouncementClanChat()
     {
         clientThread.invoke(() -> {
@@ -1411,6 +1432,7 @@ public class MennicaRadioPlugin extends Plugin
             client.refreshChat();
         });
     }
+    /** Refresh title, timing and overlay state; announce track transitions. */
     private void pollCurrentTrackIfEnabled()
     {
         if (!running || !config.enabled())
@@ -1455,7 +1477,7 @@ public class MennicaRadioPlugin extends Plugin
             .get()
             .build();
 
-        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)

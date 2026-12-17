@@ -4,6 +4,9 @@ package com.mennica.radio;
  * Mirrors the system-message phrase checks used by Clan Chat Webhook.
  * Classification is performed only for CLAN_MESSAGE events by the caller.
  */
+/**
+ * Pure classification of system-message patterns. Does not read client state or perform network I/O; used to distinguish supported achievements from ordinary chat and other system messages.
+ */
 final class ClanSystemMessageClassifier
 {
     enum SystemMessageType

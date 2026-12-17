@@ -13,6 +13,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.runelite.api.ChatMessageType;
 
+/**
+ * Normalizes supported game message formatting before parsing. Derived from the credited Clan Chat Webhook approach; no network, UI or game actions.
+ */
 final class MessageSanitizer
 {
     // RuneLite variable tags can define both a value and a formatter:
