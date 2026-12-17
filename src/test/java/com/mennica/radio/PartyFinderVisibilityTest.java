@@ -37,12 +37,14 @@ public class PartyFinderVisibilityTest {
                 m.render(all);assertFalse(((JPanel)get(m,"creationForm")).isVisible());
                 m.muteRecruitment("other");m.render(all);assertTrue(m.isMuted("other"));
                 List<JButton> bs=new ArrayList<>();buttons(panel,bs);
-                assertTrue(bs.stream().anyMatch(b->b.getText().equals("Dolacz do druzyny")&&b.isEnabled()));
-                assertTrue(bs.stream().anyMatch(b->b.getText().equals("Brak miejsc")&&!b.isEnabled()));
+                assertTrue(bs.stream().anyMatch(b->b.getText().equals("Masz juz druzyne")&&!b.isEnabled()));
+                assertFalse(bs.stream().anyMatch(b->b.getText().equals("Dolacz do druzyny")&&b.isEnabled()));
                 assertEquals(3,((JsonArray)get(m,"lastParties")).size());
                 JsonArray remaining=new JsonArray();remaining.add(party("other",false,false,false));
                 m.render(remaining);assertTrue(((JPanel)get(m,"creationForm")).isVisible());
                 assertTrue(m.isMuted("other"));
+                bs.clear();buttons(panel,bs);
+                assertTrue(bs.stream().anyMatch(b->b.getText().equals("Dolacz do druzyny")&&b.isEnabled()));
             }catch(Exception e){throw new AssertionError(e);}
         });
     }

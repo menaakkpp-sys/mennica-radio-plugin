@@ -50,7 +50,7 @@ public class PartyFinderManager {
         if(!m.find())return null;
         return tracked.get(Integer.parseInt(m.group(1),16));
     }
-    private boolean actionable(TrackedLine line){return line!=null&&actionableIds.contains(line.id)&&!hidden.contains(line.id);}
+    private boolean actionable(TrackedLine line){return config.partyFinderNotifications()&&!inParty&&line!=null&&actionableIds.contains(line.id)&&!hidden.contains(line.id);}
     private MessageNode addTracked(String id,String text){
         int key=(++markerCounter)&65535;String marker=String.format(java.util.Locale.ROOT,"<col=02%04x></col>",key);
         MessageNode node=client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");
@@ -61,7 +61,7 @@ public class PartyFinderManager {
     }
     @net.runelite.client.eventbus.Subscribe
     public void onScriptPostFired(net.runelite.api.events.ScriptPostFired event){
-        if(event.getScriptId()!=84||!running||!config.partyFinderEnabled())return;
+        if(event.getScriptId()!=84||!running||!config.partyFinderEnabled()||!config.partyFinderNotifications()||inParty)return;
         int yes=chatIcons.chatIconIndex(yesIcon),no=chatIcons.chatIconIndex(noIcon);
         if(yes<0||no<0)return;
         net.runelite.api.widgets.Widget scroll=client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.SCROLLAREA);
@@ -70,7 +70,7 @@ public class PartyFinderManager {
         if(rows==null)return;
         net.runelite.api.clan.ClanChannel channel=client.getClanChannel(net.runelite.api.clan.ClanID.CLAN);
         String clan=channel==null?"Polska":channel.getName();
-        if(clan==null||clan.isEmpty())return;
+        if(clan==null||clan.isEmpty())clan="Polska";
         java.util.regex.Pattern prefix=java.util.regex.Pattern.compile("\\[(?:<[^>]+>)*"+java.util.regex.Pattern.quote(clan)+"(?:<[^>]+>)*\\]",java.util.regex.Pattern.CASE_INSENSITIVE);
         String pair=tag(yes)+tag(no);
         for(int i=0;i+3<rows.length;i+=4){
@@ -137,6 +137,7 @@ public class PartyFinderManager {
     private volatile String requestNotice="";
     private volatile long noticeUntil;
     private volatile boolean running;
+    private volatile boolean inParty;
     private final Set<String> hidden = ConcurrentHashMap.newKeySet();
     private final Map<String,Long> reminders = new HashMap<>();
     private final Map<String,MessageNode> messages = new HashMap<>();
@@ -144,6 +145,7 @@ public class PartyFinderManager {
     private final Map<String,String> active = new HashMap<>();
 
     public void start() {
+        inParty=false;
         hidden.clear();
         String saved=configManager.getConfiguration("mennica-radio","partyFinderMutedIds");
         if(saved!=null)try{for(JsonElement item:gson.fromJson(saved,JsonArray.class))if(item.isJsonPrimitive()&&item.getAsString().matches("[a-zA-Z0-9-]{1,80}"))hidden.add(item.getAsString());}catch(RuntimeException ignored){}
@@ -156,7 +158,7 @@ public class PartyFinderManager {
             @Override public Dimension render(Graphics2D g) {
                 synchronized(hitboxes) {
                     hitboxes.clear();
-                    if(!running || !config.partyFinderEnabled()) return null;
+                    if(!running || !config.partyFinderEnabled() || !config.partyFinderNotifications() || inParty) return null;
                     net.runelite.api.widgets.Widget scroll=client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.SCROLLAREA);
                     if(scroll==null || scroll.isHidden()) return null;
                     net.runelite.api.widgets.Widget[] children=scroll.getDynamicChildren();
@@ -237,7 +239,7 @@ public class PartyFinderManager {
         synchronized(hitboxes){hitboxes.clear();}
         if(executor!=null) executor.shutdownNow();
         SwingUtilities.invokeLater(() -> { if(navigation!=null) toolbar.removeNavigation(navigation); });
-        clientThread.invoke(() -> {hidden.clear(); reminders.clear(); messages.clear(); previous.clear(); active.clear(); tracked.clear(); actionableIds.clear(); client.refreshChat();});
+        clientThread.invoke(() -> {clearNotifications();hidden.clear();inParty=false;});
     }
     private void submit(String action,String id,String activity,int capacity) {
         if(!running || !config.partyFinderEnabled()) return;
@@ -250,7 +252,7 @@ public class PartyFinderManager {
                         final String departingName=lastName;
                         executor.execute(()->leaveSession(departingName));
                     }
-                    active.clear(); actionableIds.clear(); tracked.clear();
+                    clearNotifications();inParty=false;
                     SwingUtilities.invokeLater(()->render(new JsonArray()));
                 }
                 return;
@@ -290,13 +292,19 @@ public class PartyFinderManager {
     private void request(String action,String id,String activity,int capacity,String name) {
         if(!running||!config.partyFinderEnabled())return;
         try{
+            if(inParty&&("join".equals(action)||"create".equals(action))){showStatus("Najpierw opusc obecna druzyne");return;}
             ApiResult result=call(action,id,activity,capacity,name,token);
-            if(!result.ok()){showStatus("Blad API: "+result.code);return;}
+            if(!result.ok()){showStatus(result.code==409?"Druzyna pelna lub nalezysz juz do druzyny":"Blad API: "+result.code);return;}
             JsonArray parties=result.parties();if(parties==null)return;
             publish(parties);
         }catch(Exception e){showStatus("Brak polaczenia z Party Finder");}
     }
+    private static boolean hasParty(JsonArray parties){
+        for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(p.get("owned").getAsBoolean()||p.get("joined").getAsBoolean())return true;}
+        return false;
+    }
     private void publish(JsonArray parties){
+        inParty=hasParty(parties);
         clientThread.invoke(()->{if(running&&config.partyFinderEnabled())announce(parties);});
         SwingUtilities.invokeLater(()->{if(running)render(parties);});
     }
@@ -309,6 +317,8 @@ public class PartyFinderManager {
     }
     private void announce(JsonArray parties) {
         if(client.getGameState()!=GameState.LOGGED_IN)return;
+        if(!config.partyFinderNotifications())return;
+        boolean member=hasParty(parties);
         long now=System.currentTimeMillis();
         Set<String> before=new HashSet<>(actionableIds);
         actionableIds.clear();active.clear();
@@ -319,7 +329,7 @@ public class PartyFinderManager {
             ids.add(id);latest.put(id,text);
             boolean full=p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt();
             boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
-            if(!owned&&!joined&&!full&&!hidden.contains(id)){actionableIds.add(id);active.put(text,id);}
+            if(!member&&!owned&&!joined&&!full&&!hidden.contains(id)){actionableIds.add(id);active.put(text,id);}
         }
         boolean changed=!before.equals(actionableIds);
         Iterator<TrackedLine> it=tracked.values().iterator();
@@ -336,7 +346,8 @@ public class PartyFinderManager {
             long interval=Math.max(5,config.partyFinderReminderSeconds())*1000L;
             if(hidden.contains(id))continue;
             if(!actionableIds.contains(id)){
-                if(!text.equals(previous.get(id))){client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");previous.put(id,text);}
+                if(!text.equals(previous.get(id))){addTracked(id,text);previous.put(id,text);}
+                messages.remove(id);
                 continue;
             }
             if(!messages.containsKey(id)||now-reminders.getOrDefault(id,0L)>=interval){
@@ -351,16 +362,20 @@ public class PartyFinderManager {
     @net.runelite.client.eventbus.Subscribe
     public void onConfigChanged(net.runelite.client.events.ConfigChanged event){
         if(!"mennica-radio".equals(event.getGroup())||!event.getKey().startsWith("partyFinder"))return;
-        if(!event.getKey().equals("partyFinderEnabled"))return;
-        clientThread.invoke(()->{if(!config.partyFinderEnabled()){actionableIds.clear();active.clear();}client.refreshChat();});
+        if(!event.getKey().equals("partyFinderEnabled")&&!event.getKey().equals("partyFinderNotifications"))return;
+        clientThread.invoke(()->{
+            if(!config.partyFinderEnabled()||!config.partyFinderNotifications())clearNotifications();
+            else submit("list","","",0);
+        });
     }
     public void addMenu(String text) {
+        if(!config.partyFinderNotifications()||inParty)return;
         String id=active.get(text); if(id==null || hidden.contains(id)) return;
         client.createMenuEntry(-1).setOption("Dolacz do ekipy").setType(MenuAction.RUNELITE).onClick(e -> submit("join",id,"",0));
         client.createMenuEntry(-1).setOption("Wycisz przypomnienia").setType(MenuAction.RUNELITE).onClick(e -> hide(id));
     }
     boolean isMuted(String id){return hidden.contains(id);}
-    // Mute the recruitment, not the MessageNode. Rebuilding chat restores its normal clan prefix.
+    // Muting affects only this local recruitment and never changes party membership.
     void muteRecruitment(String id){
         hidden.add(id);
         actionableIds.remove(id);
@@ -369,9 +384,31 @@ public class PartyFinderManager {
     private void saveMuted(){
         configManager.setConfiguration("mennica-radio","partyFinderMutedIds",gson.toJson(new TreeSet<>(hidden)));
     }
+    // Remove only our tagged nodes from the native Clan Message buffer.
+    // The buffer recycles nodes, so verify their current marker before removal.
+    private void removeNotifications(String id){
+        ChatLineBuffer buffer=client.getChatLineMap().get(ChatMessageType.CLAN_MESSAGE.getType());
+        if(buffer!=null){
+            for(MessageNode node:buffer.getLines().clone()){
+                if(node==null)continue;
+                TrackedLine line=tracked(node.getValue());
+                if(line!=null&&line.node==node&&(id==null||id.equals(line.id))
+                    &&Objects.equals(node.getValue(),line.marker+line.text))buffer.removeMessageNode(node);
+            }
+        }
+        tracked.values().removeIf(line->id==null||id.equals(line.id));
+    }
+    private void clearNotifications(){
+        removeNotifications(null);
+        reminders.clear();messages.clear();previous.clear();active.clear();actionableIds.clear();
+        synchronized(hitboxes){hitboxes.clear();}
+        if(client.getGameState()==GameState.LOGGED_IN)client.refreshChat();
+    }
     private void hide(String id){
         clientThread.invoke(()->{
             muteRecruitment(id);
+            removeNotifications(id);
+            reminders.remove(id);messages.remove(id);previous.remove(id);
             saveMuted();
             synchronized(hitboxes){hitboxes.values().removeIf(action->action.equals("join:"+id)||action.equals("hide:"+id));}
             client.refreshChat();
@@ -399,7 +436,8 @@ public class PartyFinderManager {
     private void empty(String text){
         JTextArea l=wrapped(text,15,MUTED,false);l.setBorder(BorderFactory.createEmptyBorder(5,4,9,4));list.add(l);
     }
-    JPanel card(JsonObject p){
+    JPanel card(JsonObject p){return card(p,false);}
+    private JPanel card(JsonObject p,boolean member){
         String id=p.get("id").getAsString();boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
         int count=p.getAsJsonArray("members").size(),capacity=p.get("capacity").getAsInt();boolean full=count>=capacity;
         Color accent=owned?GOLD:joined?new Color(115,177,128):full?MUTED:new Color(108,158,115);
@@ -427,8 +465,8 @@ public class PartyFinderManager {
             roster.add(row);
         }
         card.add(roster);card.add(Box.createVerticalStrut(8));
-        JButton main=actionButton(owned?"Anuluj nabor":joined?"Opusc druzyne":full?"Brak miejsc":"Dolacz do druzyny",owned||joined?RED:GREEN,36);
-        main.setEnabled(owned||joined||!full);main.addActionListener(e->submit(owned?"cancel":joined?"leave":"join",id,"",0));card.add(main);
+        JButton main=actionButton(owned?"Anuluj nabor":joined?"Opusc druzyne":member?"Masz juz druzyne":full?"Brak miejsc":"Dolacz do druzyny",owned||joined?RED:GREEN,36);
+        main.setEnabled(owned||joined||(!member&&!full));main.addActionListener(e->submit(owned?"cancel":joined?"leave":"join",id,"",0));card.add(main);
         if(!owned&&!joined){
             card.add(Box.createVerticalStrut(5));
             if(isMuted(id))card.add(wrapped("Powiadomienia wyciszone",14,MUTED,false));
@@ -459,7 +497,7 @@ public class PartyFinderManager {
         for(JsonObject p:mine){list.add(card(p));list.add(Box.createVerticalStrut(8));}
         section("INNE DRUZYNY");
         if(available.isEmpty())empty("Brak aktywnych rekrutacji.");
-        for(JsonObject p:available){list.add(card(p));list.add(Box.createVerticalStrut(8));}
+        for(JsonObject p:available){list.add(card(p,!mine.isEmpty()));list.add(Box.createVerticalStrut(8));}
         list.revalidate();list.repaint();if(partyScroll!=null){partyScroll.getViewport().getView().revalidate();partyScroll.revalidate();partyScroll.repaint();SwingUtilities.invokeLater(()->partyScroll.getVerticalScrollBar().setValue(scroll));}
     }
     private static final class PartySlots extends JComponent{

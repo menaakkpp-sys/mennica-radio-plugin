@@ -130,6 +130,7 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "rareDropDiagnosticsEnabled",
+        hidden = true,
         name = "Pokazuj diagnostyke dropow",
         description = "Show the last 10 system Clan chat messages (CLAN_MESSAGE) for rare-drop parser diagnostics.",
         section = dropShareSettings,
@@ -228,22 +229,24 @@ public interface MennicaRadioConfig extends Config
     String partyFinderSettings="partyFinderSettings";
     @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name, session token and party activity to miednica.site.",warning="This feature sends your IP address and character name to a third-party server.",section=partyFinderSettings,position=0)
     default boolean partyFinderEnabled(){return false;}
+    @ConfigItem(keyName="partyFinderNotifications",name="Pokazuj powiadomienia",description="Pokazuje lokalne wiadomosci rekrutacyjne Party Findera na Clan Chat.",section=partyFinderSettings,position=1)
+    default boolean partyFinderNotifications(){return true;}
     @Range(min=5,max=3600)
-    @ConfigItem(keyName="partyFinderReminderSeconds",name="Przypomnienia (sekundy)",description="Local clan chat reminder interval.",section=partyFinderSettings,position=1)
+    @ConfigItem(keyName="partyFinderReminderSeconds",name="Przypomnienia (sekundy)",description="Local clan chat reminder interval.",section=partyFinderSettings,position=2)
     default int partyFinderReminderSeconds(){return 20;}
 
-    @ConfigSection(name="Clan Chat – filtrowanie",description="Lokalne filtrowanie wiadomości klanowych po nicku.",position=4)
+    @ConfigSection(name="Clan Chat - filtrowanie",description="Lokalne filtrowanie wiadomosci klanowych po nicku.",position=4)
     String clanChatFilterSettings="clanChatFilterSettings";
 
-    @ConfigItem(keyName="clanNickFilterEnabled",name="Włącz filtrowanie po nicku",description="Dodaje opcję Filtruj do menu graczy na czacie klanowym.",section=clanChatFilterSettings,position=0)
+    @ConfigItem(keyName="clanNickFilterEnabled",name="Wlacz filtrowanie po nicku",description="Dodaje opcje Filtruj do menu graczy na czacie klanowym.",section=clanChatFilterSettings,position=0)
     default boolean clanNickFilterEnabled(){return true;}
-    @ConfigItem(keyName="clanNickFilterRemember",name="Zapamiętaj filtr po logoucie",description="Zachowuje wybrane nicki w profilu RuneLite pomiędzy sesjami.",section=clanChatFilterSettings,position=1)
+    @ConfigItem(keyName="clanNickFilterRemember",name="Zapamietaj filtr po logoucie",description="Zachowuje wybrane nicki w profilu RuneLite pomiedzy sesjami.",section=clanChatFilterSettings,position=1)
     default boolean clanNickFilterRemember(){return false;}
-    @ConfigItem(keyName="clanNickFilterOwn",name="Pokazuj własne wiadomości",description="Pokazuje własne wiadomości również podczas aktywnego filtra.",section=clanChatFilterSettings,position=2)
+    @ConfigItem(keyName="clanNickFilterOwn",name="Pokazuj wlasne wiadomosci",description="Pokazuje wlasne wiadomosci rowniez podczas aktywnego filtra.",section=clanChatFilterSettings,position=2)
     default boolean clanNickFilterOwn(){return true;}
-    @ConfigItem(keyName="clanNickFilterSystem",name="Pokazuj wiadomości systemowe",description="Pokazuje komunikaty systemowe klanu podczas aktywnego filtra.",section=clanChatFilterSettings,position=3)
+    @ConfigItem(keyName="clanNickFilterSystem",name="Pokazuj wiadomosci systemowe",description="Pokazuje komunikaty systemowe klanu podczas aktywnego filtra.",section=clanChatFilterSettings,position=3)
     default boolean clanNickFilterSystem(){return false;}
-    @ConfigItem(keyName="clanNickFilterRoster",name="Filtrowanie z listy klanowiczów",description="Pozwala dodawać i usuwać nicki przez PPM na liście członków klanu.",section=clanChatFilterSettings,position=4)
+    @ConfigItem(keyName="clanNickFilterRoster",name="Filtrowanie z listy klanowiczow",description="Pozwala dodawac i usuwac nicki przez PPM na liscie czlonkow klanu.",section=clanChatFilterSettings,position=4)
     default boolean clanNickFilterRoster(){return true;}
 
     @ConfigSection(name="Tablica ogloszen",description="Ustawienia tablicy wydarzen klanowych",position=90)
