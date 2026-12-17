@@ -224,4 +224,11 @@ public interface MennicaRadioConfig extends Config
     {
         return true;
     }
+    @ConfigSection(name="Party Finder",description="Party Finder settings",position=3)
+    String partyFinderSettings="partyFinderSettings";
+    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name, session token and party activity to miednica.site.",warning="This feature sends your IP address and character name to a third-party server.",section=partyFinderSettings,position=0)
+    default boolean partyFinderEnabled(){return false;}
+    @Range(min=1,max=60)
+    @ConfigItem(keyName="partyFinderReminderMinutes",name="Przypomnienia (minuty)",description="Local clan chat reminder interval.",section=partyFinderSettings,position=1)
+    default int partyFinderReminderMinutes(){return 5;}
 }
