@@ -351,10 +351,12 @@ public class PartyFinderManager {
             reconcileTests(parties);
             if(!config.partyFinderTestMode()){
                 syncedTestParty="";
+                boolean removed=false;
                 for(Map.Entry<Integer,String> entry:new ArrayList<>(testParties.entrySet())){
                     ApiResult left=call("leave",entry.getValue(),"",0,"Testowy"+entry.getKey(),testSession(entry.getKey()));
-                    if(left.ok())testParties.remove(entry.getKey());
+                    if(left.ok()){testParties.remove(entry.getKey());removed=true;}
                 }
+                if(removed){ApiResult refreshed=call("list","","",0,name,token);if(refreshed.ok()&&refreshed.parties()!=null)parties=refreshed.parties();}
             }
             publish(parties);
         }catch(Exception e){showStatus("Brak polaczenia z Party Finder");}
@@ -492,7 +494,9 @@ public class PartyFinderManager {
         if(list==null)return;
         long now=System.currentTimeMillis();
         if(status!=null)status.setText(now<noticeUntil?requestNotice:"Polaczono z miednica.site");
-        String snapshot=parties.toString().replaceAll("\\\"expires\\\":\\\\d+","")+testParties.toString()+config.partyFinderTestMode();
+        JsonArray stable=parties.deepCopy();
+        for(JsonElement e:stable)e.getAsJsonObject().remove("expires");
+        String snapshot=stable.toString()+new TreeMap<>(testParties)+config.partyFinderTestMode();
         if(snapshot.equals(rendered))return;
         rendered=snapshot;
         int scroll=partyScroll==null?0:partyScroll.getVerticalScrollBar().getValue();
