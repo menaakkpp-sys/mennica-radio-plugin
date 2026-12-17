@@ -95,13 +95,7 @@ public interface MennicaRadioConfig extends Config
     enum TrackOverlayFontFamily { SansSerif, Serif, Monospaced, Dialog, RuneScape }
     enum TrackOverlayProgressColor
     {
-        Zolty, Zielony, Niebieski, Teczowy;
-
-        @Override
-        public String toString()
-        {
-            return this == Teczowy ? "Kolorowy" : name();
-        }
+        Zolty, Zielony, Niebieski, Kolorowy
     }
 
     @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj przycisk skip",
@@ -129,28 +123,26 @@ public interface MennicaRadioConfig extends Config
     default TrackOverlayProgressColor trackOverlayProgressColor() { return TrackOverlayProgressColor.Zielony; }
 
     @ConfigItem(
-        keyName = "rareDropDiagnosticsEnabled",
-        hidden = true,
-        name = "Pokazuj diagnostyke dropow",
-        description = "Show the last 10 system Clan chat messages (CLAN_MESSAGE) for rare-drop parser diagnostics.",
+        keyName = "ownAchievementsEnabled",
+        name = "Wysylaj wlasne osiagniecia",
+        description = "Opt in to publish your own drops, pets and collection log system messages on miednica.site. Other players' events are ignored.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name, own achievement message, item, value, timestamp and pairing token. Achievements may be public.",
         section = dropShareSettings,
         position = 0
     )
-    default boolean rareDropDiagnosticsEnabled()
-    {
-        return false;
-    }
+    default boolean ownAchievementsEnabled() { return false; }
 
     @ConfigItem(
         keyName = "dropShareButtonEnabled",
         name = "Przycisk wyslij drop",
-        description = "Show the temporary Share button when you receive an eligible Clan drop.",
+        description = "Enable manual screenshot sharing for your own reported drop. The screenshot may be published on the website and Discord.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Clicking Share uploads a screenshot, which may contain chat and other visible information.",
         section = dropShareSettings,
         position = 1
     )
     default boolean dropShareButtonEnabled()
     {
-        return true;
+        return false;
     }
 
     @Range(min = 10, max = 120)
@@ -170,6 +162,7 @@ public interface MennicaRadioConfig extends Config
         keyName = "connectToWebsite",
         name = "Connect to Mennica website",
         description = "Click to pair RuneLite with the active radio session in your browser.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends a pairing code and token hash to link your browser.",
         section = radioSettings,
         position = 13
     )
@@ -178,10 +171,16 @@ public interface MennicaRadioConfig extends Config
         return false;
     }
 
+    @ConfigItem(keyName="radioNickSyncEnabled",name="Synchronizuj nick radia",
+        description="Use your logged-in character name as the radio requester name after pairing. Turning this off stops future nickname updates; previously stored names may remain on the server.",
+        warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name linked to the paired radio browser.",
+        section=radioSettings,position=14)
+    default boolean radioNickSyncEnabled(){return false;}
+
     @ConfigItem(
         keyName = "serverUrl",
         name = "MENNICA website URL",
-        description = "Base HTTPS URL of the MENNICA website, without a trailing slash.",
+        description = "Set https://miednica.site to enable radio communication. Other hosts are not supported.",
         section = radioSettings,
         position = 1
     )
@@ -227,7 +226,7 @@ public interface MennicaRadioConfig extends Config
     }
     @ConfigSection(name="Party Finder",description="Party Finder settings",position=3)
     String partyFinderSettings="partyFinderSettings";
-    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name, session token and party activity to miednica.site.",warning="This feature sends your IP address and character name to a third-party server.",section=partyFinderSettings,position=0)
+    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name, world, session token and voluntary recruitment activity to miednica.site.",warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name, world, session token and party activity.",section=partyFinderSettings,position=0)
     default boolean partyFinderEnabled(){return false;}
     @ConfigItem(keyName="partyFinderNotifications",name="Pokazuj powiadomienia",description="Pokazuje lokalne wiadomosci rekrutacyjne Party Findera na Clan Chat.",section=partyFinderSettings,position=1)
     default boolean partyFinderNotifications(){return true;}
@@ -251,7 +250,7 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigSection(name="Tablica ogloszen",description="Ustawienia tablicy wydarzen klanowych",position=90)
     String announcementBoardSettings="announcementBoardSettings";
-    @ConfigItem(keyName="announcementBoardEnabled",name="Wlacz tablice ogloszen",description="Wlacz tablice ogloszen",section=announcementBoardSettings,position=0)
+    @ConfigItem(keyName="announcementBoardEnabled",name="Wlacz tablice ogloszen",description="Fetches public Mennica clan events and coffer balance from miednica.site.",warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",section=announcementBoardSettings,position=0)
     default boolean announcementBoardEnabled(){return false;}
     @ConfigItem(keyName="announcementBoardOnceDaily",name="Pokazuj tylko raz dziennie",description="Domyslnie tablica otwiera sie przy kazdym logowaniu; wlacz, aby ograniczyc ja do jednego wyswietlenia dziennie",section=announcementBoardSettings,position=1)
     default boolean announcementBoardDaily(){return false;}

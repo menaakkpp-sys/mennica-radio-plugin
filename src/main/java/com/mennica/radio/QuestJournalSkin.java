@@ -54,7 +54,7 @@ final class QuestJournalSkin {
     private int closeSprite=-1,backSprite=-1;
     private BufferedImage graphic;
     private String diagnostic="";
-    private void state(String value){if(!value.equals(diagnostic)){diagnostic=value;LOG.info("[Announcement board] {}",value);}}
+    private void state(String value){if(!value.equals(diagnostic)){diagnostic=value;LOG.debug("[Announcement board] {}",value);}}
     String diagnostic(){return diagnostic;}
     QuestJournalSkin(Client client){this.client=client;}
     private Definition get(int component){
@@ -69,7 +69,7 @@ final class QuestJournalSkin {
             if(!isBackground(d))d=get(InterfaceID.Questjournal.SCROLL);
             if(!isBackground(d)){state("Waiting for quest journal interface definitions");return false;}
             scroll=d;
-            LOG.info("[Announcement board] cache background type={} id={} size={}x{} zoom={} angles={}/{}/{} offsets={}/{} ortho={} animation={} modes={}/{} overrides={}/{}",d.type,d.id,d.width,d.height,d.zoom,d.rx,d.ry,d.rz,d.offsetX,d.offsetY,d.orthogonal,d.animation,d.widthMode,d.heightMode,d.modelHeightOverride,d.modelWidthOverride);
+            LOG.debug("[Announcement board] cache background type={} id={} size={}x{} zoom={} angles={}/{}/{} offsets={}/{} ortho={} animation={} modes={}/{} overrides={}/{}",d.type,d.id,d.width,d.height,d.zoom,d.rx,d.ry,d.rz,d.offsetX,d.offsetY,d.orthogonal,d.animation,d.widthMode,d.heightMode,d.modelHeightOverride,d.modelWidthOverride);
             Definition c=get(InterfaceID.QuestjournalOverview.CLOSE),a=get(InterfaceID.QuestjournalOverview.BACK);
             if(c!=null&&c.type==WidgetType.GRAPHIC)closeSprite=c.id;
             if(a!=null&&a.type==WidgetType.GRAPHIC)backSprite=a.id;
@@ -95,7 +95,7 @@ final class QuestJournalSkin {
                     if(model==null){state("Waiting for lit cache model "+scroll.id);return false;}
                     graphic=QuestParchmentRenderer.render(model,client.getTextureProvider(),scroll,512,334);
                     if(graphic==null){state("Cache model projection produced insufficient visible pixels: "+scroll.id);return false;}
-                    LOG.info("[Announcement board] original mesh {} rasterized to {}x{}; vertices={}, faces={}",scroll.id,graphic.getWidth(),graphic.getHeight(),model.getVerticesCount(),model.getFaceCount());
+                    LOG.debug("[Announcement board] original mesh {} rasterized to {}x{}; vertices={}, faces={}",scroll.id,graphic.getWidth(),graphic.getHeight(),model.getVerticesCount(),model.getFaceCount());
                 }catch(RuntimeException e){LOG.warn("[Announcement board] Unable to rasterize quest parchment",e);return false;}
             }
             state("Cache model "+scroll.id+" image ready");return true;

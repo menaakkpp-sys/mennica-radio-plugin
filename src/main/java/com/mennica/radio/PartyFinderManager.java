@@ -233,6 +233,7 @@ public class PartyFinderManager {
     }
     public void stop() {
         running=false;
+        MennicaNetwork.cancelCalls(http,this);
         eventBus.unregister(this);
         if(buttons!=null) overlays.remove(buttons);
         if(mouse!=null) mouseManager.unregisterMouseListener(mouse);
@@ -272,7 +273,7 @@ public class PartyFinderManager {
     private ApiResult call(String action,String id,String activity,int capacity,String name,String session) throws java.io.IOException {
         JsonObject body=new JsonObject();body.addProperty("token",session);body.addProperty("action",action);
         body.addProperty("world",world);body.addProperty("id",id);body.addProperty("activity",activity);body.addProperty("capacity",capacity);body.addProperty("name",name);
-        Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
+        Request req=MennicaNetwork.request(this).url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
         try(Response response=http.newCall(req).execute()){
             JsonObject json=response.body()==null?null:gson.fromJson(response.body().string(),JsonObject.class);
             return new ApiResult(response.code(),json);
