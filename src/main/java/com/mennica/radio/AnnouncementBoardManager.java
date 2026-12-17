@@ -183,15 +183,48 @@ public class AnnouncementBoardManager {
             });
         });
     }
-    // Intercept the exact Clan Settings Events widget, not similarly named menu entries.
+    // Add a right-click-only plugin action; never consume the native Events action.
     @net.runelite.client.eventbus.Subscribe
-    public void onMenuOptionClicked(net.runelite.api.events.MenuOptionClicked event){
-        if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN)return;
-        if(event.getParam1()!=net.runelite.api.gameval.InterfaceID.ClansInfo.EVENTS)return;
-        if(event.getMenuAction()!=MenuAction.CC_OP&&event.getMenuAction()!=MenuAction.CC_OP_LOW_PRIORITY)return;
-        event.consume();
-        load(true);
+    public void onMenuOpened(net.runelite.api.events.MenuOpened event)
+    {
+        if (!running || !config.announcementBoardEnabled()
+            || client.getGameState() != GameState.LOGGED_IN)
+        {
+            return;
+        }
+
+        MenuEntry[] entries = event.getMenuEntries();
+        if (entries == null)
+        {
+            return;
+        }
+
+        for (MenuEntry entry : entries)
+        {
+            if (entry == null || entry.getParam1() != net.runelite.api.gameval.InterfaceID.ClansInfo.EVENTS)
+            {
+                continue;
+            }
+
+            if (entry.getType() != MenuAction.CC_OP && entry.getType() != MenuAction.CC_OP_LOW_PRIORITY)
+            {
+                continue;
+            }
+
+            client.createMenuEntry(1)
+                .setOption("Tablica ogloszen klanu")
+                .setType(MenuAction.RUNELITE)
+                .onClick(ignored -> {
+                    if (running && config.announcementBoardEnabled()
+                        && client.getGameState() == GameState.LOGGED_IN)
+                    {
+                        load(true);
+                    }
+                });
+            return;
+        }
     }
+
     @net.runelite.client.eventbus.Subscribe
     public void onClientTick(net.runelite.api.events.ClientTick event){
         if(!running||skin==null)return;
