@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import java.io.IOException;
 import java.text.Normalizer;
 import java.util.concurrent.CompletableFuture;
@@ -143,6 +145,7 @@ public class MennicaRadioPlugin extends Plugin
     private TrackOverlay trackOverlay;
     private RareDropDiagnosticOverlay rareDropDiagnosticOverlay;
     private final Deque<String> rareDropDiagnostics = new LinkedList<>();
+    private final Set<String> simulatedClanMessages = new LinkedHashSet<>();
     private MouseAdapter overlayMouseListener;
     private static final SecureRandom secureRandom = new SecureRandom();
 
@@ -330,6 +333,10 @@ public class MennicaRadioPlugin extends Plugin
             rareDropDiagnosticOverlay = null;
         }
         clearRareDropDiagnostics();
+        synchronized (simulatedClanMessages)
+        {
+            simulatedClanMessages.clear();
+        }
         if (overlayMouseListener != null)
         {
             mouseManager.unregisterMouseListener(overlayMouseListener);
@@ -348,8 +355,20 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
-        clanAchievementManager.onChatMessage(event);
-        processClanDiagnosticMessage(event.getType(), event.getMessage(), false);
+        boolean simulated = false;
+        if (event.getType() == ChatMessageType.CLAN_MESSAGE)
+        {
+            synchronized (simulatedClanMessages)
+            {
+                simulated = event.getMessage() != null && simulatedClanMessages.remove(event.getMessage());
+            }
+        }
+        // Diagnostic chat messages are visible in local Clan Chat, but not real achievements.
+        if (!simulated)
+        {
+            clanAchievementManager.onChatMessage(event);
+        }
+        processClanDiagnosticMessage(event.getType(), event.getMessage(), simulated);
     }
 
     @Subscribe
@@ -587,8 +606,17 @@ public class MennicaRadioPlugin extends Plugin
 
     private void publishDiagnosticClanMessage(String playerName, String message)
     {
-        // Simulated events remain local; never submit synthetic achievements to the live website.
-        processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE, message, true);
+        // Mark before inserting: RuneLite may publish ChatMessage synchronously.
+        synchronized (simulatedClanMessages)
+        {
+            simulatedClanMessages.add(message);
+            while (simulatedClanMessages.size() > 64)
+            {
+                simulatedClanMessages.remove(simulatedClanMessages.iterator().next());
+            }
+        }
+        // Restore the original local Clan Chat notification and diagnostic event path.
+        client.addChatMessage(ChatMessageType.CLAN_MESSAGE, playerName, message, playerName);
     }
 
     private List<String> getRareDropDiagnosticSnapshot()
