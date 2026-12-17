@@ -238,10 +238,10 @@ public interface MennicaRadioConfig extends Config
     String announcementBoardSettings="announcementBoardSettings";
     @ConfigItem(keyName="announcementBoardEnabled",name="Wlacz tablice ogloszen",description="Wlacz tablice ogloszen",section=announcementBoardSettings,position=0)
     default boolean announcementBoardEnabled(){return false;}
-    @ConfigItem(keyName="announcementBoardDaily",name="Pokaz raz dziennie po zalogowaniu",description="Pokaz raz dziennie po zalogowaniu",section=announcementBoardSettings,position=1)
-    default boolean announcementBoardDaily(){return true;}
+    @ConfigItem(keyName="announcementBoardOnceDaily",name="Pokazuj tylko raz dziennie",description="Domyslnie tablica otwiera sie przy kazdym logowaniu; wlacz, aby ograniczyc ja do jednego wyswietlenia dziennie",section=announcementBoardSettings,position=1)
+    default boolean announcementBoardDaily(){return false;}
     @ConfigItem(keyName="announcementBoardAnimation",name="Animacja pojawiania",description="Animacja pojawiania",section=announcementBoardSettings,position=7)
     default boolean announcementBoardAnimation(){return true;}
     @ConfigItem(keyName="announcementBoardEmpty",name="Pokaz tablice bez wydarzen",description="Pokaz tablice bez wydarzen",section=announcementBoardSettings,position=8)
-    default boolean announcementBoardEmpty(){return false;}
+    default boolean announcementBoardEmpty(){return true;}
 }
