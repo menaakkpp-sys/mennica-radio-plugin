@@ -48,7 +48,7 @@ public class ClanChatFilterManager {
         running=true;
         eventBus.register(this);
         overlay=new Overlay(){
-            {setPosition(OverlayPosition.ABOVE_CHATBOX_LEFT);setLayer(OverlayLayer.ABOVE_WIDGETS);}
+            {setPosition(OverlayPosition.ABOVE_CHATBOX_RIGHT);setLayer(OverlayLayer.ABOVE_WIDGETS);}
             @Override public Dimension render(Graphics2D original){
                 if(!active||client.getGameState()!=GameState.LOGGED_IN){button=new Rectangle();return null;}
                 Graphics2D g=(Graphics2D)original.create();
