@@ -191,6 +191,15 @@ public class AnnouncementBoardManager {
             });
         });
     }
+    // Intercept the exact Clan Settings Events widget, not similarly named menu entries.
+    @net.runelite.client.eventbus.Subscribe
+    public void onMenuOptionClicked(net.runelite.api.events.MenuOptionClicked event){
+        if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN)return;
+        if(event.getParam1()!=net.runelite.api.gameval.InterfaceID.ClansInfo.EVENTS)return;
+        if(event.getMenuAction()!=MenuAction.CC_OP&&event.getMenuAction()!=MenuAction.CC_OP_LOW_PRIORITY)return;
+        event.consume();
+        load(true);
+    }
     @net.runelite.client.eventbus.Subscribe
     public void onClientTick(net.runelite.api.events.ClientTick event){
         if(!running||skin==null)return;
@@ -301,28 +310,28 @@ public class AnnouncementBoardManager {
                     textButton(g,"Zamknij",new Rectangle(x+w/2-45,notice.y+34,90,25),this::close);
                     return null;
                 }
-                frame=r;header=new Rectangle(x+35,y+18,w-70,42);
+                frame=r;header=new Rectangle(x+35,y+12,w-60,48);
                 if(config.announcementBoardAnimation())g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,Math.max(0f,Math.min(1f,(System.currentTimeMillis()-openedAt)/180f))));
                 if(!skin.drawGraphic(g,x,y,w,h))return null;
                 g.setFont(FontManager.getRunescapeBoldFont());
                 int left=x+44,right=x+w-48,innerW=right-left;
                 int close=skin.closeSprite()>=0?skin.closeSprite():SpriteID.CloseButtons.PARCHMENT;
-                spriteButton(g,close,"X",new Rectangle(right-20,y+24,22,22),this::close);
+                spriteButton(g,close,"X",new Rectangle(right-10,y+17,22,22),this::close);
                 java.util.List<JsonObject> rows=events;
                 int index=Math.max(0,Math.min(page,rows.size()-1));
                 boolean detail=!showingList&&!rows.isEmpty();
                 if(detail){
                     int back=skin.backSprite();
-                    if(back>=0)spriteButton(g,back,"<",new Rectangle(left,y+24,22,22),()->{showingList=true;scrollY=0;});
-                    else textButton(g,"<",new Rectangle(left,y+24,22,22),()->{showingList=true;scrollY=0;});
+                    if(back>=0)spriteButton(g,back,"<",new Rectangle(left,y+18,22,22),()->{showingList=true;scrollY=0;});
+                    else textButton(g,"<",new Rectangle(left,y+18,22,22),()->{showingList=true;scrollY=0;});
                 }
-                label(g,detail?"Wydarzenie klanowe":"Tablica ogloszen klanu",left+(detail?31:0),y+39,RED);
+                label(g,detail?"Wydarzenie klanowe":"Tablica ogloszen klanu",left+(detail?31:0),y+33,RED);
                 g.setFont(FontManager.getRunescapeFont());
                 String coffer=cofferValue;
                 String footerLabel="Kufer klanowy: ";
                 java.util.List<String> footerLines=coffer==null?Collections.emptyList():wrap(g,coffer,Math.max(20,innerW-8-width(g,footerLabel)));
                 // Keep the footer above the rolled lower edge of the parchment.
-                int footerExtra=footerLines.isEmpty()?0:22+16*footerLines.size();
+                int footerExtra=footerLines.isEmpty()?0:29+16*footerLines.size();
                 contentArea=new Rectangle(left+4,y+55,Math.max(10,innerW-24),Math.max(30,h-94-footerExtra));
                 int sx=right-8,sy=contentArea.y,sh=contentArea.height;
                 int cx=contentArea.x,cw=contentArea.width;
@@ -368,7 +377,7 @@ public class AnnouncementBoardManager {
                 }
                 if(!footerLines.isEmpty()){
                     int footerY=y+h-46-(footerLines.size()-1)*16;
-                    divider(g,left+4,footerY-13,Math.max(10,innerW-8));
+                    divider(g,left+4,footerY-20,Math.max(10,innerW-8));
                     label(g,footerLabel,left+4,footerY,RED);
                     for(int i=0;i<footerLines.size();i++)label(g,footerLines.get(i),left+4+width(g,footerLabel),footerY+i*16,BLUE);
                 }

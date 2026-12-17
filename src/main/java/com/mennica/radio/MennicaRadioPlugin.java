@@ -97,6 +97,7 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private ClanAchievementManager clanAchievementManager;
     @Inject private PartyFinderManager partyFinderManager;
     @Inject private AnnouncementBoardManager announcementBoardManager;
+    @Inject private ClanChatFilterManager clanChatFilterManager;
 
     private ScheduledExecutorService scheduler;
     private final AtomicBoolean requestInFlight = new AtomicBoolean(false);
@@ -153,6 +154,7 @@ public class MennicaRadioPlugin extends Plugin
         clanAchievementManager.startUp();
         partyFinderManager.start();
         announcementBoardManager.start();
+        clanChatFilterManager.start();
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
@@ -255,6 +257,7 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void shutDown()
     {
+        clanChatFilterManager.stop();
         announcementBoardManager.stop();
         partyFinderManager.stop();
         clanAchievementManager.shutDown();

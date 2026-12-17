@@ -222,7 +222,7 @@ public class PartyFinderManager {
             top.setBorder(BorderFactory.createEmptyBorder(0,0,0,0));
             JPanel masthead=new PartyPanelLayout.Row(8);masthead.setOpaque(false);
             JLabel emblem=new JLabel(new PartySymbol(32,GOLD,false));masthead.add(emblem,BorderLayout.WEST);
-            JPanel heading=vertical();heading.add(label("PARTY FINDER",21,GOLD,true));heading.add(label("MENNICA / NABOR",14,MUTED,true));masthead.add(heading,BorderLayout.CENTER);
+            JPanel heading=vertical();heading.add(label("PARTY FINDER",21,GOLD,true));heading.add(label("MENNICA",14,MUTED,true));masthead.add(heading,BorderLayout.CENTER);
             top.add(masthead);top.add(Box.createVerticalStrut(10));
             JPanel form=vertical();creationForm=form;form.setOpaque(true);form.setBackground(CARD_BG);form.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(2,0,0,0,GOLD),BorderFactory.createEmptyBorder(9,8,9,8)));
             form.add(label("NOWA DRUZYNA",17,GOLD,true));form.add(Box.createVerticalStrut(6));
@@ -475,9 +475,9 @@ public class PartyFinderManager {
     private JButton actionButton(String text,Color color,int height){
         JButton b=new JButton(text);b.setBackground(color);b.setForeground(WHITE);b.setFocusPainted(false);b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color.brighter()),BorderFactory.createEmptyBorder(4,5,4,5)));b.setFont(FontManager.getRunescapeBoldFont().deriveFont(16f));b.setAlignmentX(Component.LEFT_ALIGNMENT);b.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));b.setPreferredSize(new Dimension(0,height));b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));return b;
     }
-    private void section(String text,int count){
+    private void section(String text){
         JPanel p=new PartyPanelLayout.Row(3);p.setOpaque(false);p.setBorder(BorderFactory.createEmptyBorder(8,0,5,0));p.setAlignmentX(Component.LEFT_ALIGNMENT);
-        p.add(label(text,15,GOLD,true),BorderLayout.WEST);p.add(label(String.valueOf(count),15,MUTED,true),BorderLayout.EAST);p.setMaximumSize(new Dimension(Integer.MAX_VALUE,30));list.add(p);
+        p.add(label(text,15,GOLD,true),BorderLayout.WEST);p.setMaximumSize(new Dimension(Integer.MAX_VALUE,30));list.add(p);
     }
     private void empty(String text){
         JTextArea l=wrapped(text,15,MUTED,false);l.setBorder(BorderFactory.createEmptyBorder(5,4,9,4));list.add(l);
@@ -546,11 +546,11 @@ public class PartyFinderManager {
         for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(p.get("owned").getAsBoolean()||p.get("joined").getAsBoolean())mine.add(p);else available.add(p);}
         available.sort(Comparator.comparing(p->p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()));
         if(creationForm!=null)creationForm.setVisible(mine.isEmpty());
-        if(summary!=null)summary.setText("AKTYWNE DRUZYNY: "+parties.size());
-        list.removeAll();section("MOJA DRUZYNA",mine.size());
+        if(summary!=null)summary.setText("AKTYWNE DRUZYNY");
+        list.removeAll();section("MOJA DRUZYNA");
         if(mine.isEmpty())empty("Nie nalezysz do zadnej druzyny.");
         for(JsonObject p:mine){list.add(card(p));list.add(Box.createVerticalStrut(8));}
-        section("INNE DRUZYNY",available.size());
+        section("INNE DRUZYNY");
         if(available.isEmpty())empty("Brak aktywnych rekrutacji.");
         for(JsonObject p:available){list.add(card(p));list.add(Box.createVerticalStrut(8));}
         list.revalidate();list.repaint();if(partyScroll!=null){partyScroll.getViewport().getView().revalidate();partyScroll.revalidate();partyScroll.repaint();SwingUtilities.invokeLater(()->partyScroll.getVerticalScrollBar().setValue(scroll));}
