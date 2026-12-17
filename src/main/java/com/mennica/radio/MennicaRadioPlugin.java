@@ -110,6 +110,7 @@ public class MennicaRadioPlugin extends Plugin
     private volatile boolean observedEmptyQueue = false;
     private final AtomicBoolean trackRequestInFlight = new AtomicBoolean(false);
     private volatile String pairingToken = "";
+    private volatile String radioPlayerNick = "";
     private volatile boolean pairedBrowserActive = false;
     private volatile String pendingPairCode = null;
     private volatile String pendingPairToken = null;
@@ -722,12 +723,33 @@ public class MennicaRadioPlugin extends Plugin
             && "true".equalsIgnoreCase(event.getNewValue()))
         {
             configManager.setConfiguration("mennica-radio", "connectToWebsite", false);
-            startPairing();
+            clientThread.invoke(this::startPairing);
         }
+    }
+
+    @Subscribe
+    public void onGameTick(net.runelite.api.events.GameTick event)
+    {
+        updateRadioPlayerNick();
+    }
+
+    private void updateRadioPlayerNick()
+    {
+        if(client.getGameState()!=net.runelite.api.GameState.LOGGED_IN||client.getLocalPlayer()==null)return;
+        String nick=client.getLocalPlayer().getName();
+        if(nick==null)return;
+        nick=nick.replace('\u00a0',' ').trim();
+        if(nick.matches("[A-Za-z0-9 _-]{1,12}"))radioPlayerNick=nick;
     }
 
     private void startPairing()
     {
+        updateRadioPlayerNick();
+        if(client.getGameState()!=net.runelite.api.GameState.LOGGED_IN||client.getLocalPlayer()==null||radioPlayerNick.isEmpty())
+        {
+            notifyUser("Zaloguj sie do gry przed parowaniem radia.");
+            return;
+        }
         if (pendingPairCode != null || !pairRequestInFlight.compareAndSet(false, true))
         {
             return;
@@ -755,6 +777,7 @@ public class MennicaRadioPlugin extends Plugin
         JsonObject body = new JsonObject();
         body.addProperty("code", code);
         body.addProperty("tokenHash", sha256Hex(token));
+        body.addProperty("nick", radioPlayerNick);
         Request request = new Request.Builder()
             .url(base + "/api/radio/plugin/pair/start")
             .header("Accept", "application/json")
@@ -912,6 +935,7 @@ public class MennicaRadioPlugin extends Plugin
         }
         JsonObject body = new JsonObject();
         body.addProperty("token", pairingToken);
+        if(!radioPlayerNick.isEmpty())body.addProperty("nick", radioPlayerNick);
         Request request = new Request.Builder()
             .url(base + "/api/radio/plugin/status")
             .header("Accept", "application/json")
