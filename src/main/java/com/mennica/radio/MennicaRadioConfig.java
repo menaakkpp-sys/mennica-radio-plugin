@@ -240,16 +240,6 @@ public interface MennicaRadioConfig extends Config
     default boolean announcementBoardEnabled(){return false;}
     @ConfigItem(keyName="announcementBoardDaily",name="Pokaz raz dziennie po zalogowaniu",description="Pokaz raz dziennie po zalogowaniu",section=announcementBoardSettings,position=1)
     default boolean announcementBoardDaily(){return true;}
-    @ConfigItem(keyName="announcementBoardEvents",name="Pokaz wydarzenia Discord",description="Pokaz wydarzenia Discord",section=announcementBoardSettings,position=2)
-    default boolean announcementBoardEvents(){return true;}
-    @ConfigItem(keyName="announcementBoardDescriptions",name="Pokaz opisy wydarzen",description="Pokaz opisy wydarzen",section=announcementBoardSettings,position=3)
-    default boolean announcementBoardDescriptions(){return true;}
-    @ConfigItem(keyName="announcementBoardInterested",name="Pokaz liczbe zainteresowanych",description="Pokaz liczbe zainteresowanych",section=announcementBoardSettings,position=4)
-    default boolean announcementBoardInterested(){return true;}
-    @ConfigItem(keyName="announcementBoardLinks",name="Pokaz linki do Discorda",description="Pokaz linki do Discorda",section=announcementBoardSettings,position=5)
-    default boolean announcementBoardLinks(){return true;}
-    @ConfigItem(keyName="announcementBoardEscape",name="Zamykanie klawiszem Escape",description="Zamykanie klawiszem Escape",section=announcementBoardSettings,position=6)
-    default boolean announcementBoardEscape(){return true;}
     @ConfigItem(keyName="announcementBoardAnimation",name="Animacja pojawiania",description="Animacja pojawiania",section=announcementBoardSettings,position=7)
     default boolean announcementBoardAnimation(){return true;}
     @ConfigItem(keyName="announcementBoardEmpty",name="Pokaz tablice bez wydarzen",description="Pokaz tablice bez wydarzen",section=announcementBoardSettings,position=8)
