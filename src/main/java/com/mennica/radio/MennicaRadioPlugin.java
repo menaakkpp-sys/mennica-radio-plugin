@@ -94,6 +94,8 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private ClanChatFilterManager clanChatFilterManager;
 
     private ScheduledExecutorService scheduler;
+    private final java.util.List<java.util.concurrent.ScheduledFuture<?>> scheduledTasks = new java.util.ArrayList<>();
+    private volatile boolean running;
     private final AtomicBoolean requestInFlight = new AtomicBoolean(false);
     private volatile long lastEventId = -1L;
     private volatile long lastListenerEventId = -1L;
@@ -136,6 +138,7 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void startUp()
     {
+        running = true;
         if ("Teczowy".equals(configManager.getConfiguration("mennica-radio", "trackOverlayProgressColor")))
         {
             configManager.setConfiguration("mennica-radio", "trackOverlayProgressColor", "Kolorowy");
@@ -195,24 +198,26 @@ public class MennicaRadioPlugin extends Plugin
         };
         mouseManager.registerMouseListener(overlayMouseListener);
         scheduler = Executors.newSingleThreadScheduledExecutor();
-        scheduler.scheduleWithFixedDelay(this::pollIfEnabled, 3L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 2L,
-            2L, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollSkipStatusIfEnabled, 3L,
-            2L, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollPairedBrowserStatus, 2L, 2L, TimeUnit.SECONDS);
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollIfEnabled, 3L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 2L,
+            2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollSkipStatusIfEnabled, 3L,
+            2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollPairedBrowserStatus, 2L, 2L, TimeUnit.SECONDS));
     }
 
     @Override
     protected void shutDown()
     {
-        MennicaNetwork.cancelCalls(httpClient, this);
+        running = false;
+        for (java.util.concurrent.ScheduledFuture<?> task : scheduledTasks) task.cancel(false);
+        scheduledTasks.clear();
         clanChatFilterManager.stop();
         announcementBoardManager.stop();
         partyFinderManager.stop();
@@ -222,6 +227,15 @@ public class MennicaRadioPlugin extends Plugin
             scheduler.shutdownNow();
             scheduler = null;
         }
+        MennicaNetwork.cancelCalls(httpClient, this);
+        pendingPairCode = null;
+        pendingPairToken = null;
+        pairedBrowserActive = false;
+        pairRequestInFlight.set(false);
+        pairStatusInFlight.set(false);
+        browserStatusInFlight.set(false);
+        skipRequestInFlight.set(false);
+        skipStatusInFlight.set(false);
         if (trackOverlay != null)
         {
             overlayManager.remove(trackOverlay);
@@ -262,9 +276,22 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
+        if ("ownAchievementsEnabled".equals(event.getKey()) || "dropShareButtonEnabled".equals(event.getKey()))
+        {
+            clanAchievementManager.onPrivacySettingsChanged();
+        }
+
         if ("skipCountEnabled".equals(event.getKey()))
         {
             updateTrackAnnouncementClanChat();
+        }
+
+        if ("enabled".equals(event.getKey()) && !config.enabled())
+        {
+            MennicaNetwork.cancelCalls(httpClient, this);
+            pendingPairCode = null;
+            pendingPairToken = null;
+            pairedBrowserActive = false;
         }
 
         if ("radioNickSyncEnabled".equals(event.getKey()))
@@ -304,7 +331,7 @@ public class MennicaRadioPlugin extends Plugin
             notifyUser("Zaloguj sie do gry przed parowaniem radia.");
             return;
         }
-        if (!config.enabled())
+        if (!running || !config.enabled())
         {
             notifyUser("Enable radio announcements before pairing.");
             return;
@@ -354,6 +381,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful())
                     {
                         notifyUser("Could not start website pairing. HTTP " + closeable.code());
@@ -388,7 +416,7 @@ public class MennicaRadioPlugin extends Plugin
     private void pollPairingStatus()
     {
         String code = pendingPairCode;
-        if (!config.enabled() || code == null || pairStatusInFlight.get())
+        if (!running || !config.enabled() || code == null || pairStatusInFlight.get())
         {
             return;
         }
@@ -425,6 +453,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (closeable.code() == 410)
                     {
                         pendingPairCode = null;
@@ -464,7 +493,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollPairedBrowserStatus()
     {
-        if (!config.enabled() || pairingToken == null || pairingToken.isEmpty())
+        if (!running || !config.enabled() || pairingToken == null || pairingToken.isEmpty())
         {
             pairedBrowserActive = false;
             return;
@@ -508,6 +537,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         pairedBrowserActive = false;
@@ -540,7 +570,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void submitSkipVote()
     {
-        if (pairingToken == null || pairingToken.isEmpty() || !pairedBrowserActive)
+        if (!running || !config.enabled() || pairingToken == null || pairingToken.isEmpty() || !pairedBrowserActive)
         {
             return;
         }
@@ -579,6 +609,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (closeable.body() == null)
                     {
                         notifyUser("SKIP vote failed. HTTP " + closeable.code());
@@ -834,7 +865,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollIfEnabled()
     {
-        if (!config.enabled() || requestInFlight.get())
+        if (!running || !config.enabled() || requestInFlight.get())
         {
             return;
         }
@@ -877,6 +908,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -951,7 +983,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollListenerCountIfEnabled()
     {
-        if (!config.enabled() || !config.listenerCountAnnouncementsEnabled())
+        if (!running || !config.enabled() || !config.listenerCountAnnouncementsEnabled())
         {
             // Start from the current server cursor when the option is enabled again.
             lastListenerEventId = -1L;
@@ -1002,6 +1034,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -1079,7 +1112,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollDiscordAnnouncementsIfEnabled()
     {
-        if (!config.enabled() || !config.discordAnnouncementsEnabled()
+        if (!running || !config.enabled() || !config.discordAnnouncementsEnabled()
             || (!config.privateChatEnabled() && !config.clanChatEnabled()))
         {
             lastDiscordEventId = -1L;
@@ -1130,6 +1163,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -1194,7 +1228,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollSkipStatusIfEnabled()
     {
-        if (!config.enabled() || pairingToken == null || pairingToken.isEmpty()
+        if (!running || !config.enabled() || pairingToken == null || pairingToken.isEmpty()
             || currentVideoId == null || currentVideoId.isEmpty() || currentTrackStartedAt <= 0L)
         {
             boolean hadSkipCount = currentSkipVotes != 0 || currentSkipListeners != 0;
@@ -1238,6 +1272,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null) return;
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
                     if (payload == null || !requestedTrackKey.equals(currentVideoId + ":" + currentTrackStartedAt)) return;
@@ -1293,7 +1328,7 @@ public class MennicaRadioPlugin extends Plugin
     }
     private void pollCurrentTrackIfEnabled()
     {
-        if (!config.enabled())
+        if (!running || !config.enabled())
         {
             lastTrackKey = null;
             observedEmptyQueue = false;
@@ -1349,6 +1384,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;

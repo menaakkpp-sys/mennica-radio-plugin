@@ -43,6 +43,7 @@ public class AnnouncementBoardManager {
     @Inject private net.runelite.client.input.MouseManager mouseManager;
     @Inject private net.runelite.client.input.KeyManager keyManager;
     private ScheduledExecutorService executor;
+    private ScheduledFuture<?> pollTask;
     private Overlay overlay;
     private net.runelite.client.input.MouseAdapter mouse;
     private net.runelite.client.input.MouseWheelListener wheel;
@@ -100,7 +101,7 @@ public class AnnouncementBoardManager {
             public void keyTyped(KeyEvent e){}
         };
         mouseManager.registerMouseListener(mouse);mouseManager.registerMouseWheelListener(wheel);keyManager.registerKeyListener(keys);
-        executor.scheduleWithFixedDelay(()->clientThread.invoke(this::poll),2,5,TimeUnit.SECONDS);
+        pollTask=executor.scheduleWithFixedDelay(()->clientThread.invoke(this::poll),2,5,TimeUnit.SECONDS);
     }
     static boolean shouldAutoOpen(boolean handled,boolean onceDaily,String day,String lastDay){
         return !handled&&(!onceDaily||!day.equals(lastDay));
@@ -383,5 +384,5 @@ public class AnnouncementBoardManager {
         }
     }
     private String date(JsonObject e){String date=value(e,"start");try{return Instant.parse(date).atZone(ZONE).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"));}catch(Exception ignored){return date;}}
-    public void stop(){running=false;MennicaNetwork.cancelCalls(http,this);close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);}
+    public void stop(){running=false;if(pollTask!=null)pollTask.cancel(false);MennicaNetwork.cancelCalls(http,this);close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);}
 }

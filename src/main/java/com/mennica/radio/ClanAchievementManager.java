@@ -145,6 +145,15 @@ final class ClanAchievementManager
         }
     }
 
+    void onPrivacySettingsChanged()
+    {
+        if (!config.ownAchievementsEnabled() || !config.dropShareButtonEnabled())
+        {
+            synchronized (pendingDrops) { pendingDrops.clear(); }
+            MennicaNetwork.cancelCalls(httpClient, this);
+        }
+    }
+
     void onChatMessage(ChatMessage event)
     {
         if (!running || !config.ownAchievementsEnabled() || event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
@@ -260,7 +269,7 @@ final class ClanAchievementManager
 
         String localPlayerName = client.getLocalPlayer() == null
             ? "" : client.getLocalPlayer().getName();
-        if (localPlayerName.isEmpty() || !normalizeName(localPlayerName).equals(normalizeName(playerName)))
+        if (localPlayerName == null || localPlayerName.isEmpty() || !normalizeName(localPlayerName).equals(normalizeName(playerName)))
         {
             return;
         }
@@ -458,7 +467,7 @@ final class ClanAchievementManager
 
     private void notifyUser(String message)
     {
-        clientThread.invoke(() -> client.addChatMessage(ChatMessageType.CONSOLE, "", message, null));
+        clientThread.invoke(() -> { if (running) client.addChatMessage(ChatMessageType.CONSOLE, "", message, null); });
     }
 
     static String extractPetName(String message)

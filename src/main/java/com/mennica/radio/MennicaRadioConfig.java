@@ -226,7 +226,7 @@ public interface MennicaRadioConfig extends Config
     }
     @ConfigSection(name="Party Finder",description="Party Finder settings",position=3)
     String partyFinderSettings="partyFinderSettings";
-    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name, world, session token and voluntary recruitment activity to miednica.site.",warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name, world, session token and party activity.",section=partyFinderSettings,position=0)
+    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name when creating/joining, a manually chosen meeting world, session token and voluntary recruitment activity to miednica.site. Does not read your current world.",warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name, chosen meeting world, session token and party activity.",section=partyFinderSettings,position=0)
     default boolean partyFinderEnabled(){return false;}
     @ConfigItem(keyName="partyFinderNotifications",name="Pokazuj powiadomienia",description="Pokazuje lokalne wiadomosci rekrutacyjne Party Findera na Clan Chat.",section=partyFinderSettings,position=1)
     default boolean partyFinderNotifications(){return true;}
