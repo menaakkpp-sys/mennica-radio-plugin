@@ -355,19 +355,12 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
-        boolean simulated = false;
-        if (event.getType() == ChatMessageType.CLAN_MESSAGE)
+        boolean simulated;
+        synchronized (simulatedClanMessages)
         {
-            synchronized (simulatedClanMessages)
-            {
-                simulated = event.getMessage() != null && simulatedClanMessages.remove(event.getMessage());
-            }
+            simulated = event.getMessage() != null && simulatedClanMessages.remove(event.getMessage());
         }
-        // Diagnostic chat messages are visible in local Clan Chat, but not real achievements.
-        if (!simulated)
-        {
-            clanAchievementManager.onChatMessage(event);
-        }
+        clanAchievementManager.onChatMessage(event);
         processClanDiagnosticMessage(event.getType(), event.getMessage(), simulated);
     }
 
@@ -405,7 +398,7 @@ public class MennicaRadioPlugin extends Plugin
 
         String localPlayerName = client.getLocalPlayer() == null
             ? "" : client.getLocalPlayer().getName();
-        String prefix = simulated ? "[TEST LOCAL] " : "";
+        String prefix = "";
         String diagnostic;
         if (category == ClanSystemMessageClassifier.SystemMessageType.DROP)
         {
@@ -606,16 +599,13 @@ public class MennicaRadioPlugin extends Plugin
 
     private void publishDiagnosticClanMessage(String playerName, String message)
     {
-        // Mark before inserting: RuneLite may publish ChatMessage synchronously.
+        // Mark before adding the message: RuneLite may publish a ChatMessage event synchronously.
         synchronized (simulatedClanMessages)
         {
             simulatedClanMessages.add(message);
-            while (simulatedClanMessages.size() > 64)
-            {
-                simulatedClanMessages.remove(simulatedClanMessages.iterator().next());
-            }
         }
-        // Restore the original local Clan Chat notification and diagnostic event path.
+        // Keep the diagnostic label local, but let the achievement manager
+        // process this message exactly like a real Clan Chat system message.
         client.addChatMessage(ChatMessageType.CLAN_MESSAGE, playerName, message, playerName);
     }
 
