@@ -321,7 +321,8 @@ public class AnnouncementBoardManager {
                 String coffer=cofferValue;
                 String footerLabel="Kufer klanowy: ";
                 java.util.List<String> footerLines=coffer==null?Collections.emptyList():wrap(g,coffer,Math.max(20,innerW-8-width(g,footerLabel)));
-                int footerExtra=footerLines.isEmpty()?0:16*footerLines.size();
+                // Keep the footer above the rolled lower edge of the parchment.
+                int footerExtra=footerLines.isEmpty()?0:22+16*footerLines.size();
                 contentArea=new Rectangle(left+4,y+55,Math.max(10,innerW-24),Math.max(30,h-94-footerExtra));
                 int sx=right-8,sy=contentArea.y,sh=contentArea.height;
                 int cx=contentArea.x,cw=contentArea.width;
@@ -366,7 +367,7 @@ public class AnnouncementBoardManager {
                     body.dispose();drawScrollbar(g,sx,sy,sh,total);
                 }
                 if(!footerLines.isEmpty()){
-                    int footerY=y+h-24-(footerLines.size()-1)*16;
+                    int footerY=y+h-46-(footerLines.size()-1)*16;
                     divider(g,left+4,footerY-13,Math.max(10,innerW-8));
                     label(g,footerLabel,left+4,footerY,RED);
                     for(int i=0;i<footerLines.size();i++)label(g,footerLines.get(i),left+4+width(g,footerLabel),footerY+i*16,BLUE);
