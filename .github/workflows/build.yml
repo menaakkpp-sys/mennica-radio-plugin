@@ -2,7 +2,7 @@ name: Build and publish Radio Mennica
 
 on:
   push:
-    branches: [main]
+    branches: [main, party-finder]
   pull_request:
 
 jobs:
