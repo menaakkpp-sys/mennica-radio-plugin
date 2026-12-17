@@ -119,7 +119,8 @@ public class PartyFinderManager {
     private NavigationButton navigation;
     private PluginPanel panel;
     private JPanel list;
-    private JLabel status;
+    private JLabel status,summary;
+    private JScrollPane partyScroll;
     private String token;
     private volatile int world;
     private volatile boolean wasLoggedIn;
@@ -200,23 +201,29 @@ public class PartyFinderManager {
         executor = Executors.newSingleThreadScheduledExecutor();
         SwingUtilities.invokeLater(() -> {
             if (!running) return;
-            panel = new PluginPanel() {};
-            panel.setLayout(new BorderLayout());
-            JPanel top = new JPanel(new GridLayout(0,1,3,3));
-            top.setBorder(BorderFactory.createEmptyBorder(10,8,10,8)); JLabel title=new JLabel("PARTY FINDER");title.setFont(title.getFont().deriveFont(Font.BOLD,18f));top.add(title);
-            JTextField activity = new JTextField();
-            top.add(new JLabel("Aktywnosc")); top.add(activity);
-            JSpinner capacity = new JSpinner(new SpinnerNumberModel(5,2,100,1));
-            top.add(new JLabel("Maksymalna liczba graczy")); top.add(capacity);
-            JButton create = new JButton("Rozpocznij rekrutacje");
-            create.addActionListener(e -> submit("create","",activity.getText(),(Integer)capacity.getValue()));
-            create.setBackground(new Color(56,107,64));create.setForeground(Color.WHITE);create.setPreferredSize(new Dimension(180,32));top.add(create);
-            status = new JLabel("Wlacz Party Finder w ustawieniach");
-            top.add(status); panel.add(top,BorderLayout.NORTH);
-            list = new JPanel(); list.setLayout(new BoxLayout(list,BoxLayout.Y_AXIS));
-            panel.add(new JScrollPane(list),BorderLayout.CENTER);
+            panel=new PluginPanel(){};
+            panel.setLayout(new BorderLayout(0,8));panel.setBackground(PANEL_BG);
+            JPanel top=new JPanel();top.setLayout(new BoxLayout(top,BoxLayout.Y_AXIS));top.setOpaque(false);
+            top.setBorder(BorderFactory.createEmptyBorder(8,7,0,7));
+            JPanel masthead=new JPanel(new BorderLayout(8,0));masthead.setOpaque(false);
+            JLabel emblem=new JLabel(new PartySymbol(32,GOLD,false));masthead.add(emblem,BorderLayout.WEST);
+            JPanel heading=vertical();heading.add(label("PARTY FINDER",17,GOLD,true));heading.add(label("MENNICA  /  REKRUTACJE",10,MUTED,true));masthead.add(heading,BorderLayout.CENTER);
+            top.add(masthead);top.add(Box.createVerticalStrut(10));
+            JPanel form=vertical();form.setOpaque(true);form.setBackground(CARD_BG);form.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(2,0,0,0,GOLD),BorderFactory.createEmptyBorder(9,8,9,8)));
+            form.add(label("NOWA DRUZYNA",12,GOLD,true));form.add(Box.createVerticalStrut(6));
+            form.add(label("Aktywnosc / boss / raid",11,MUTED,false));
+            JTextField activity=new JTextField();activity.setMaximumSize(new Dimension(Integer.MAX_VALUE,29));activity.setFont(activity.getFont().deriveFont(13f));activity.setToolTipText("Np. Nex, ToB, wycieczka klanowa");form.add(activity);form.add(Box.createVerticalStrut(6));
+            JPanel capRow=new JPanel(new BorderLayout(6,0));capRow.setOpaque(false);capRow.add(label("Miejsca w druzynie",11,MUTED,false),BorderLayout.CENTER);
+            JSpinner capacity=new JSpinner(new SpinnerNumberModel(5,2,100,1));capacity.setPreferredSize(new Dimension(58,26));capRow.add(capacity,BorderLayout.EAST);form.add(capRow);form.add(Box.createVerticalStrut(8));
+            JButton create=actionButton("+  Rozpocznij rekrutacje",GREEN,32);create.addActionListener(e->submit("create","",activity.getText(),(Integer)capacity.getValue()));form.add(create);
+            top.add(form);top.add(Box.createVerticalStrut(7));
+            summary=label("OCZEKIWANIE NA DANE",11,GOLD,true);top.add(summary);
+            status=label("Wlacz Party Finder w ustawieniach",11,MUTED,false);top.add(status);
+            panel.add(top,BorderLayout.NORTH);
+            list=vertical();list.setBorder(BorderFactory.createEmptyBorder(0,7,7,7));
+            partyScroll=new JScrollPane(list);partyScroll.setBorder(BorderFactory.createEmptyBorder());partyScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);partyScroll.getVerticalScrollBar().setUnitIncrement(20);partyScroll.getVerticalScrollBar().setPreferredSize(new Dimension(9,0));partyScroll.getViewport().setBackground(PANEL_BG);panel.add(partyScroll,BorderLayout.CENTER);
             java.awt.image.BufferedImage icon = new java.awt.image.BufferedImage(24,24,java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g=icon.createGraphics(); g.setColor(Color.ORANGE); g.fillOval(3,3,8,8); g.fillOval(13,3,8,8); g.fillRoundRect(2,12,20,10,5,5); g.dispose();
+            Graphics2D g=icon.createGraphics(); new PartySymbol(24,GOLD,false).paintIcon(null,g,0,0); g.dispose();
             navigation = NavigationButton.builder().tooltip("Party Finder").icon(icon).panel(panel).build();
             toolbar.addNavigation(navigation);
         });
@@ -420,23 +427,119 @@ public class PartyFinderManager {
         client.createMenuEntry(-1).setOption("Ukryj ogloszenie").setType(MenuAction.RUNELITE).onClick(e -> hide(id));
     }
     private void hide(String id){clientThread.invoke(()->{hidden.add(id);for(TrackedLine line:tracked.values())if(line.id.equals(id)&&Objects.equals(line.node.getValue(),line.marker+line.text)){line.node.setValue("");line.node.setRuneLiteFormatMessage(null);}client.refreshChat();});}
-    private void render(JsonArray parties) {
-        if(list==null) return;
-        String snapshot=parties.toString().replaceAll("\\\"expires\\\":\\d+","");
-        if(snapshot.equals(rendered))return;rendered=snapshot;
-        status.setText("Aktywne druzyny: "+parties.size()); list.removeAll();
-        for(JsonElement element:parties) {
-            JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
-            JPanel card=new JPanel(new GridLayout(0,1,0,5)); card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,new Color(80,80,80)),BorderFactory.createEmptyBorder(10,8,10,8))); JPanel header=new JPanel(new BorderLayout(4,0));header.setOpaque(false);JLabel heading=new JLabel(p.get("activity").getAsString());heading.setFont(heading.getFont().deriveFont(Font.BOLD,15f));header.add(heading,BorderLayout.CENTER);JLabel worldLabel=new JLabel("WORLD "+(p.has("world")&&!p.get("world").isJsonNull()?p.get("world").getAsString():"?"));worldLabel.setForeground(new Color(233,162,59));worldLabel.setFont(worldLabel.getFont().deriveFont(10f));header.add(worldLabel,BorderLayout.EAST);card.add(header);card.add(new JLabel("Lider: "+p.get("organizer").getAsString()+" | "+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()));
-            StringJoiner names=new StringJoiner(", "); for(JsonElement n:p.getAsJsonArray("members")) names.add(n.getAsString());
-            for(JsonElement n:p.getAsJsonArray("members")) card.add(new JLabel("  "+n.getAsString()));
-            boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
-            JButton action=new JButton(owned?"Anuluj":joined?"Opusc":"\u2713 Dolacz");
-            action.setEnabled(owned||joined||p.getAsJsonArray("members").size()<p.get("capacity").getAsInt());
-            action.addActionListener(e -> submit(owned?"cancel":joined?"leave":"join",id,"",0)); action.setBackground(owned||joined?new Color(104,51,51):new Color(56,107,64));action.setForeground(Color.WHITE);card.add(action);
-            if(owned && testParties.containsValue(id)) {JButton leaveTest=new JButton("Usun testowego gracza");leaveTest.addActionListener(e -> submit("testLeave",id,"",0));card.add(leaveTest);}
-            JButton hide=new JButton("\u2717 Ukryj przypomnienia"); hide.addActionListener(e -> hide(id)); card.add(hide); card.setBackground(new Color(43,43,43));card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height+12));list.add(card);list.add(Box.createVerticalStrut(8));
+    private static final Color PANEL_BG=new Color(30,30,30),CARD_BG=new Color(40,40,40),INSET=new Color(31,31,31);
+    private static final Color GOLD=new Color(240,185,78),MUTED=new Color(165,165,165),GREEN=new Color(64,123,76),RED=new Color(136,62,54),WHITE=new Color(236,234,228);
+    private JPanel vertical(){JPanel p=new JPanel();p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));p.setOpaque(false);p.setAlignmentX(Component.LEFT_ALIGNMENT);return p;}
+    private JLabel label(String text,int size,Color color,boolean bold){
+        JLabel l=new JLabel(text);l.putClientProperty("html.disable",Boolean.TRUE);l.setForeground(color);l.setFont(l.getFont().deriveFont(bold?Font.BOLD:Font.PLAIN,(float)size));l.setAlignmentX(Component.LEFT_ALIGNMENT);return l;
+    }
+    private JButton actionButton(String text,Color color,int height){
+        JButton b=new JButton(text);b.setBackground(color);b.setForeground(WHITE);b.setFocusPainted(false);b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color.brighter()),BorderFactory.createEmptyBorder(4,5,4,5)));b.setFont(b.getFont().deriveFont(Font.BOLD,11f));b.setAlignmentX(Component.LEFT_ALIGNMENT);b.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));b.setPreferredSize(new Dimension(175,height));b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));return b;
+    }
+    private void section(String text,int count){
+        JPanel p=new JPanel(new BorderLayout(3,0));p.setOpaque(false);p.setBorder(BorderFactory.createEmptyBorder(8,0,5,0));p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.add(label(text,11,GOLD,true),BorderLayout.WEST);p.add(label(String.valueOf(count),11,MUTED,true),BorderLayout.EAST);p.setMaximumSize(new Dimension(Integer.MAX_VALUE,30));list.add(p);
+    }
+    private void empty(String text){
+        JLabel l=label(text,11,MUTED,false);l.setBorder(BorderFactory.createEmptyBorder(5,4,9,4));list.add(l);
+    }
+    private JPanel card(JsonObject p){
+        String id=p.get("id").getAsString();boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
+        int count=p.getAsJsonArray("members").size(),capacity=p.get("capacity").getAsInt();boolean full=count>=capacity;
+        Color accent=owned?GOLD:joined?new Color(115,177,128):full?MUTED:new Color(108,158,115);
+        JPanel card=vertical();card.setOpaque(true);card.setBackground(CARD_BG);card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(2,1,1,1,accent.darker()),BorderFactory.createEmptyBorder(8,7,8,7)));
+        JPanel tagRow=new JPanel(new BorderLayout(4,0));tagRow.setOpaque(false);
+        JLabel state=label(owned?"TWOJA DRUZYNA":joined?"NALEZYSZ DO DRUZYNY":full?"PELNA":"REKRUTACJA OTWARTA",10,accent,true);tagRow.add(state,BorderLayout.WEST);
+        card.add(tagRow);card.add(Box.createVerticalStrut(5));
+        JPanel title=new JPanel(new BorderLayout(6,0));title.setOpaque(false);
+        JLabel emblem=new JLabel(new PartySymbol(24,accent,false));title.add(emblem,BorderLayout.WEST);
+        JTextArea activity=new JTextArea(p.get("activity").getAsString());activity.setOpaque(false);activity.setEditable(false);activity.setFocusable(false);activity.setLineWrap(true);activity.setWrapStyleWord(true);activity.setForeground(WHITE);activity.setFont(activity.getFont().deriveFont(Font.BOLD,16f));activity.setBorder(null);activity.setColumns(7);title.add(activity,BorderLayout.CENTER);card.add(title);
+        JPanel worldBand=new JPanel(new BorderLayout(4,0));worldBand.setBackground(INSET);worldBand.setBorder(BorderFactory.createEmptyBorder(5,7,5,7));worldBand.add(label("WORLD",12,GOLD,true),BorderLayout.WEST);
+        String world=p.has("world")&&!p.get("world").isJsonNull()?p.get("world").getAsString():"?";
+        JLabel worldLabel=label(world,23,GOLD,true);worldLabel.setHorizontalAlignment(SwingConstants.RIGHT);worldBand.add(worldLabel,BorderLayout.EAST);card.add(Box.createVerticalStrut(6));card.add(worldBand);
+        JPanel countRow=new JPanel(new BorderLayout());countRow.setOpaque(false);countRow.add(label("SKLAD DRUZYNY",10,MUTED,true),BorderLayout.WEST);countRow.add(label(count+" / "+capacity,13,full?GOLD:WHITE,true),BorderLayout.EAST);
+        card.add(Box.createVerticalStrut(8));card.add(countRow);card.add(Box.createVerticalStrut(3));card.add(new PartySlots(count,capacity,accent));
+        card.add(Box.createVerticalStrut(7));
+        JPanel roster=vertical();roster.setOpaque(true);roster.setBackground(INSET);roster.setBorder(BorderFactory.createEmptyBorder(4,5,4,5));
+        String organizer=p.get("organizer").getAsString();
+        int memberIndex=0;
+        for(JsonElement n:p.getAsJsonArray("members")){
+            String name=n.getAsString();boolean leader=memberIndex++==0;
+            JPanel row=new JPanel(new BorderLayout(5,0));row.setOpaque(false);row.setBorder(BorderFactory.createEmptyBorder(3,2,3,2));
+            JLabel player=label(name,12,leader?GOLD:WHITE,leader);player.setIcon(new PartySymbol(14,leader?GOLD:new Color(132,170,140),leader));row.add(player,BorderLayout.CENTER);
+            if(leader)row.add(label("LIDER",9,GOLD,true),BorderLayout.EAST);
+            else if(name.matches("Testowy[1-5]")&&owned&&id.equals(testParties.get(Integer.parseInt(name.substring(7)))))row.add(label("TEST",9,MUTED,true),BorderLayout.EAST);
+            roster.add(row);
         }
-        list.revalidate(); list.repaint();
+        card.add(roster);card.add(Box.createVerticalStrut(8));
+        JButton main=actionButton(owned?"Anuluj rekrutacje":joined?"Opusc druzyne":full?"Brak wolnych miejsc":"Dolacz do druzyny",owned||joined?RED:GREEN,31);
+        main.setEnabled(owned||joined||!full);main.addActionListener(e->submit(owned?"cancel":joined?"leave":"join",id,"",0));card.add(main);
+        if(owned&&config.partyFinderTestMode()){
+            int used=0;for(String party:testParties.values())if(id.equals(party))used++;
+            card.add(Box.createVerticalStrut(7));
+            JPanel test=vertical();test.setOpaque(true);test.setBackground(INSET);test.setBorder(BorderFactory.createEmptyBorder(6,5,6,5));
+            test.add(label("TRYB TESTOWY  "+used+"/5",10,GOLD,true));test.add(Box.createVerticalStrut(4));
+            JButton add=actionButton("+ Testowy gracz",GREEN,27);add.setEnabled(used<5&&!full);add.addActionListener(e->submit("testJoin",id,"",0));test.add(add);
+            if(used>0){test.add(Box.createVerticalStrut(4));JButton remove=actionButton("- Usun jednego",RED,25);remove.addActionListener(e->submit("testLeave",id,"",0));test.add(remove);test.add(Box.createVerticalStrut(4));JButton reset=actionButton("Resetuj testowe postacie",RED,25);reset.addActionListener(e->submit("testReset",id,"",0));test.add(reset);}
+            card.add(test);
+        }
+        if(!owned&&!joined){card.add(Box.createVerticalStrut(5));JButton hide=actionButton("Ukryj przypomnienia",new Color(68,68,68),25);hide.addActionListener(e->hide(id));card.add(hide);}
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        // Keep individual cards naturally sized in the scrolling RuneLite sidebar.
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height+12));return card;
+    }
+    private void render(JsonArray parties){
+        if(list==null)return;
+        long now=System.currentTimeMillis();
+        if(status!=null)status.setText(now<noticeUntil?requestNotice:"Polaczono z miednica.site");
+        String snapshot=parties.toString().replaceAll("\\\"expires\\\":\\\\d+","")+testParties.toString()+config.partyFinderTestMode();
+        if(snapshot.equals(rendered))return;
+        rendered=snapshot;
+        int scroll=partyScroll==null?0:partyScroll.getVerticalScrollBar().getValue();
+        java.util.List<JsonObject> mine=new ArrayList<>(),available=new ArrayList<>();
+        for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(p.get("owned").getAsBoolean()||p.get("joined").getAsBoolean())mine.add(p);else available.add(p);}
+        available.sort(Comparator.comparing(p->p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()));
+        if(summary!=null)summary.setText("AKTYWNE DRUZYNY: "+parties.size());
+        list.removeAll();section("MOJA DRUZYNA",mine.size());
+        if(mine.isEmpty())empty("Nie nalezysz do zadnej druzyny.");
+        for(JsonObject p:mine){list.add(card(p));list.add(Box.createVerticalStrut(8));}
+        section("DOSTEPNE DRUZYNY",available.size());
+        if(available.isEmpty())empty("Brak aktywnych rekrutacji.");
+        for(JsonObject p:available){list.add(card(p));list.add(Box.createVerticalStrut(8));}
+        list.revalidate();list.repaint();if(partyScroll!=null)SwingUtilities.invokeLater(()->partyScroll.getVerticalScrollBar().setValue(scroll));
+    }
+    private static final class PartySlots extends JComponent{
+        private final int count,capacity,columns,rows;private final Color accent;
+        PartySlots(int count,int capacity,Color accent){
+            this.count=count;this.capacity=capacity;this.accent=accent;
+            columns=Math.min(12,capacity);rows=(capacity+columns-1)/columns;
+            setAlignmentX(Component.LEFT_ALIGNMENT);setPreferredSize(new Dimension(160,rows*13-2));setMaximumSize(new Dimension(Integer.MAX_VALUE,rows*13-2));
+            setToolTipText(count+" zajetych z "+capacity+" miejsc");
+        }
+        @Override protected void paintComponent(Graphics graphics){
+            Graphics2D g=(Graphics2D)graphics.create();
+            try{
+                int gap=3,w=Math.max(2,(getWidth()-(columns-1)*gap)/columns);
+                for(int i=0;i<capacity;i++){
+                    int x=(i%columns)*(w+gap),y=(i/columns)*13;
+                    Color c=i<count?(i==0?GOLD:accent):new Color(57,57,57);
+                    g.setPaint(new GradientPaint(x,y,c.brighter(),x,y+10,c.darker()));g.fillRect(x,y,w,10);
+                    g.setColor(i<count?c.brighter():new Color(77,77,77));g.drawRect(x,y,w-1,9);
+                    if(i<count&&w>7){g.setColor(c.brighter());g.drawLine(x+2,y+2,x+w-3,y+2);}
+                }
+            }finally{g.dispose();}
+        }
+    }
+    private static final class PartySymbol implements Icon{
+        private final int size;private final Color color;private final boolean crown;
+        PartySymbol(int size,Color color,boolean crown){this.size=size;this.color=color;this.crown=crown;}
+        public int getIconWidth(){return size;}public int getIconHeight(){return size;}
+        public void paintIcon(Component c,Graphics graphics,int x,int y){
+            Graphics2D g=(Graphics2D)graphics.create();try{
+                g.translate(x,y);g.scale(size/24.0,size/24.0);g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+                if(crown){g.setColor(color);g.fillPolygon(new int[]{2,5,11,16,22,19,5},new int[]{6,11,3,11,6,19,19},7);g.setColor(color.darker());g.fillRect(5,19,14,2);}
+                else {g.setColor(color.darker().darker());g.fillPolygon(new int[]{12,22,21,17,12,7,3,2},new int[]{1,5,15,20,23,20,15,5},8);g.setColor(color);g.drawPolygon(new int[]{12,22,21,17,12,7,3,2},new int[]{1,5,15,20,23,20,15,5},8);g.fillOval(9,5,6,6);g.fillOval(4,8,5,5);g.fillOval(15,8,5,5);g.fillRoundRect(8,12,8,7,3,3);g.fillRoundRect(3,14,5,4,2,2);g.fillRoundRect(16,14,5,4,2,2);}
+            }finally{g.dispose();}
+        }
     }
 }
