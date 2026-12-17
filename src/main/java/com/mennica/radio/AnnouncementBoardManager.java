@@ -31,7 +31,7 @@ public class AnnouncementBoardManager {
     @Inject private SpriteManager sprites;
     @Inject private net.runelite.client.eventbus.EventBus eventBus;
     private QuestJournalSkin skin;
-    private volatile boolean skinReady,modelReady;
+    private volatile boolean skinReady;
     private volatile boolean displayedFrame,dailyPending;
     private long skinWaitStarted;
     private String suppressedDay="";
@@ -64,7 +64,7 @@ public class AnnouncementBoardManager {
     private String today(){return LocalDate.now(ZONE).toString();}
     public void start(){
         running=true;
-        skinReady=false;modelReady=false;displayedFrame=false;dailyPending=false;skinRetry=0;skinWaitStarted=0;
+        skinReady=false;displayedFrame=false;dailyPending=false;skinRetry=0;skinWaitStarted=0;
         skin=new QuestJournalSkin(client);
         eventBus.register(this);
         try{boardX=Integer.parseInt(settings.getConfiguration("mennica-radio","boardX"));boardY=Integer.parseInt(settings.getConfiguration("mennica-radio","boardY"));}catch(Exception ignored){}
@@ -145,7 +145,7 @@ public class AnnouncementBoardManager {
     public void onClientTick(net.runelite.api.events.ClientTick event){
         if(!running||skin==null)return;
         if(!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null){
-            skin.remove();modelReady=false;resetOpen();return;
+            resetOpen();return;
         }
         // Warm the cache independently of the announcement HTTP response.
         if(!skinReady&&System.currentTimeMillis()>=skinRetry){
@@ -155,14 +155,10 @@ public class AnnouncementBoardManager {
                 for(int id:new int[]{skin.closeSprite(),skin.backSprite()})if(id>=0)sprites.getSpriteAsync(id,0,img->{if(img!=null)art.put(id,img);});
             }
         }
-        if(!open){skin.remove();modelReady=false;return;}
+        if(!open)return;
         net.runelite.api.widgets.Widget actual=client.getWidget(net.runelite.api.gameval.InterfaceID.QuestjournalOverview.CONTAINER);
         net.runelite.api.widgets.Widget old=client.getWidget(net.runelite.api.gameval.InterfaceID.Questjournal.CONTAINER);
-        if((actual!=null&&!actual.isHidden())||(old!=null&&!old.isHidden())){close();skin.remove();modelReady=false;return;}
-        if(skinReady&&skin.isModel()){
-            Rectangle r=boardBounds();
-            modelReady=r.width>=220&&r.height>=220&&skin.syncModel(r.x,r.y,r.width,r.height);
-        }else modelReady=false;
+        if((actual!=null&&!actual.isHidden())||(old!=null&&!old.isHidden())){close();return;}
         if(displayedFrame&&dailyPending){
             settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());dailyPending=false;
             LOG.info("[Announcement board] First content frame completed; daily display recorded");
@@ -244,7 +240,7 @@ public class AnnouncementBoardManager {
                 if(!open){textButton(g,"Ogloszenia",launcher,()->load(true));return null;}
                 Rectangle r=boardBounds();int x=r.x,y=r.y,w=r.width,h=r.height;
                 if(w<220||h<220)return null;
-                if(!skinReady||skin==null||(skin.isModel()&&!modelReady)){
+                if(!skinReady||skin==null){
                     frame=new Rectangle();header=new Rectangle();
                     Rectangle notice=new Rectangle(x+12,y+h/2-32,w-24,72);
                     g.setColor(new Color(28,25,20));g.fillRect(notice.x,notice.y,notice.width,notice.height);
@@ -256,10 +252,8 @@ public class AnnouncementBoardManager {
                     return null;
                 }
                 frame=r;header=new Rectangle(x+35,y+18,w-70,42);
-                if(!skin.isModel()){
-                    if(config.announcementBoardAnimation())g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,Math.max(0f,Math.min(1f,(System.currentTimeMillis()-openedAt)/180f))));
-                    if(!skin.drawGraphic(g,x,y,w,h))return null;
-                }
+                if(config.announcementBoardAnimation())g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,Math.max(0f,Math.min(1f,(System.currentTimeMillis()-openedAt)/180f))));
+                if(!skin.drawGraphic(g,x,y,w,h))return null;
                 g.setFont(FontManager.getRunescapeBoldFont());
                 int left=x+44,right=x+w-48,innerW=right-left;
                 int close=skin.closeSprite()>=0?skin.closeSprite():SpriteID.CloseButtons.PARCHMENT;
@@ -323,5 +317,5 @@ public class AnnouncementBoardManager {
         }
     }
     private String date(JsonObject e){String date=value(e,"start");try{return Instant.parse(date).atZone(ZONE).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"));}catch(Exception ignored){return date;}}
-    public void stop(){running=false;close();eventBus.unregister(this);clientThread.invoke(()->{if(skin!=null)skin.remove();});if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);SwingUtilities.invokeLater(()->{if(navigation!=null)toolbar.removeNavigation(navigation);});}
+    public void stop(){running=false;close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);SwingUtilities.invokeLater(()->{if(navigation!=null)toolbar.removeNavigation(navigation);});}
 }
