@@ -159,8 +159,8 @@ public class PartyFinderManager {
         for(JsonElement element:parties) {
             JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
             String text=line(p);
-            if(hidden.contains(id)||p.get("joined").getAsBoolean()||p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()) continue;
-            active.put(text,id);
+            if(hidden.contains(id)||p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()) continue;
+            if(!p.get("joined").getAsBoolean()) active.put(text,id);
             if(now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
                 messages.put(id,client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"")); reminders.put(id,now); previous.put(id,text);
             } else if(!text.equals(previous.get(id)) && messages.containsKey(id)) {
