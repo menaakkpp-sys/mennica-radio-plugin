@@ -34,7 +34,9 @@ public class AnnouncementBoardManager {
     private volatile boolean skinReady;
     private volatile boolean displayedFrame,dailyPending;
     private long skinWaitStarted;
-    private String suppressedDay="";
+    private volatile boolean sessionActive, autoHandled;
+    private volatile long sessionEpoch, cofferRefreshAt;
+    private volatile String cofferValue;
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(AnnouncementBoardManager.class);
     private long skinRetry;
     private boolean showingList;
@@ -64,7 +66,7 @@ public class AnnouncementBoardManager {
     private String today(){return LocalDate.now(ZONE).toString();}
     public void start(){
         running=true;
-        skinReady=false;displayedFrame=false;dailyPending=false;skinRetry=0;skinWaitStarted=0;
+        skinReady=false;displayedFrame=false;dailyPending=false;skinRetry=0;skinWaitStarted=0;sessionActive=false;autoHandled=false;sessionEpoch++;cofferRefreshAt=0;cofferValue=null;retryAfter=0;
         skin=new QuestJournalSkin(client);
         eventBus.register(this);
         try{boardX=Integer.parseInt(settings.getConfiguration("mennica-radio","boardX"));boardY=Integer.parseInt(settings.getConfiguration("mennica-radio","boardY"));}catch(Exception ignored){}
@@ -107,46 +109,94 @@ public class AnnouncementBoardManager {
             JButton button=new JButton("Otworz tablice ogloszen");button.addActionListener(e->load(true));panel.add(button);
             navigation=NavigationButton.builder().tooltip("Tablica ogloszen").icon(icon).panel(panel).build();toolbar.addNavigation(navigation);
         });
-        executor.scheduleWithFixedDelay(()->clientThread.invoke(()->{
-            if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN){resetOpen();return;}
-            if(config.announcementBoardDaily()&&!open&&!loading&&!today().equals(suppressedDay)&&!today().equals(settings.getConfiguration("mennica-radio","announcementBoardLastDay"))&&System.currentTimeMillis()>=retryAfter&&client.getLocalPlayer()!=null)load(false);
-        }),2,5,TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(()->clientThread.invoke(this::poll),2,5,TimeUnit.SECONDS);
+    }
+    static boolean shouldAutoOpen(boolean handled,boolean onceDaily,String day,String lastDay){
+        return !handled&&(!onceDaily||!day.equals(lastDay));
+    }
+    static boolean hasBoardContent(boolean showEmpty,int eventCount,String coffer){
+        return showEmpty||eventCount>0||(coffer!=null&&!coffer.isEmpty());
+    }
+    private void updateSession(){
+        GameState state=client.getGameState();
+        if(state==GameState.LOGIN_SCREEN||state==GameState.LOGIN_SCREEN_AUTHENTICATOR){
+            if(sessionActive){sessionActive=false;autoHandled=false;sessionEpoch++;retryAfter=0;resetOpen();}
+        }else if(state==GameState.LOGGED_IN&&client.getLocalPlayer()!=null&&!sessionActive){
+            sessionActive=true;autoHandled=false;sessionEpoch++;retryAfter=0;
+        }
+    }
+    private void poll(){
+        if(!running)return;
+        updateSession();
+        if(!config.announcementBoardEnabled()){resetOpen();return;}
+        if(client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null)return;
+        long now=System.currentTimeMillis();
+        if(!open&&!loading&&now>=retryAfter&&shouldAutoOpen(autoHandled,config.announcementBoardDaily(),today(),settings.getConfiguration("mennica-radio","announcementBoardLastDay")))load(false);
+        else if(open&&!loading&&now>=cofferRefreshAt){
+            cofferRefreshAt=now+15000;
+            final long epoch=sessionEpoch;
+            executor.execute(()->{
+                try{
+                    String value=fetchCoffer();
+                    clientThread.invoke(()->{if(running&&sessionEpoch==epoch)cofferValue=value;});
+                }catch(Exception e){LOG.debug("[Announcement board] Coffer refresh unavailable",e);}
+            });
+        }
     }
     private void resetOpen(){open=false;requestedOpen=false;dailyPending=false;displayedFrame=false;skinWaitStarted=0;}
-    private void close(){if(open)suppressedDay=today();resetOpen();}
+    private void close(){if(open){autoHandled=true;if(displayedFrame)settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());}resetOpen();}
+    private String fetchCoffer() throws Exception{
+        try(Response response=http.newCall(new Request.Builder().url("https://miednica.site/api/clan-coffer").build()).execute()){
+            if(!response.isSuccessful()||response.body()==null)throw new java.io.IOException("Coffer HTTP "+response.code());
+            JsonObject data=gson.fromJson(response.body().string(),JsonObject.class);
+            JsonElement value=data==null?null:data.get("value");
+            if(value==null)throw new java.io.IOException("Invalid coffer response");
+            return value.isJsonNull()?null:value.getAsString();
+        }
+    }
     private synchronized void load(boolean manual){
-        if(!running||!config.announcementBoardEnabled())return;
-        if(manual){requestedOpen=true;displayedFrame=false;skinWaitStarted=System.currentTimeMillis();openedAt=skinWaitStarted;open=true;}
+        if(!running||!config.announcementBoardEnabled()||executor==null||executor.isShutdown())return;
+        if(manual){requestedOpen=true;autoHandled=true;displayedFrame=false;skinWaitStarted=System.currentTimeMillis();openedAt=skinWaitStarted;open=true;}
         if(loading)return;
         loading=true;error="";
+        final long epoch=sessionEpoch;
         executor.execute(()->{
+            String fetchedCoffer=null;boolean cofferOk=false,calendarOk=false;
+            java.util.List<JsonObject> result=new ArrayList<>();
+            try{fetchedCoffer=fetchCoffer();cofferOk=true;}catch(Exception e){LOG.debug("[Announcement board] Coffer unavailable",e);}
             try(Response response=http.newCall(new Request.Builder().url("https://miednica.site/api/discord/calendar").build()).execute()){
-                if(!response.isSuccessful()||response.body()==null)throw new IllegalStateException();
+                if(!response.isSuccessful()||response.body()==null)throw new java.io.IOException("Calendar HTTP "+response.code());
                 JsonArray rows=gson.fromJson(response.body().string(),JsonObject.class).getAsJsonArray("events");
-                java.util.List<JsonObject> result=new ArrayList<>();
                 for(JsonElement e:rows){if(e.isJsonObject())result.add(e.getAsJsonObject());}
-                result.sort(Comparator.comparing(e->value(e,"start")));
-                clientThread.invoke(()->{
-                    loading=false;
-                    if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN)return;
-                    events=Collections.unmodifiableList(result);page=0;scrollY=0;showingList=result.size()>1;error="";
-                    if(requestedOpen||(!manual&&!today().equals(suppressedDay)&&(!result.isEmpty()||config.announcementBoardEmpty()))){
-                        if(!open){skinWaitStarted=System.currentTimeMillis();displayedFrame=false;}
-                        openedAt=System.currentTimeMillis();open=true;dailyPending=true;
-                    }else if(!manual&&result.isEmpty()&&!config.announcementBoardEmpty()){
-                        settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());
-                    }
-                    requestedOpen=false;
-                });
-            }catch(Exception e){loading=false;retryAfter=System.currentTimeMillis()+60000;if(requestedOpen){error="Nie udalo sie pobrac wydarzen.";requestedOpen=false;}}
+                result.sort(Comparator.comparing(e->value(e,"start")));calendarOk=true;
+            }catch(Exception e){LOG.debug("[Announcement board] Calendar unavailable",e);}
+            final boolean gotCoffer=cofferOk,gotCalendar=calendarOk;
+            final String nextCoffer=fetchedCoffer;
+            clientThread.invoke(()->{
+                loading=false;
+                if(!running||!config.announcementBoardEnabled()||sessionEpoch!=epoch||client.getGameState()!=GameState.LOGGED_IN)return;
+                if(gotCoffer){cofferValue=nextCoffer;cofferRefreshAt=System.currentTimeMillis()+15000;}
+                if(gotCalendar){events=Collections.unmodifiableList(result);page=0;scrollY=0;showingList=result.size()>1;}
+                else {events=Collections.emptyList();error="Nie udalo sie pobrac wydarzen.";}
+                if(!gotCalendar&&!gotCoffer){
+                    retryAfter=System.currentTimeMillis()+60000;requestedOpen=false;return;
+                }
+                boolean show=requestedOpen||(!autoHandled&&!manual&&hasBoardContent(config.announcementBoardEmpty(),result.size(),cofferValue));
+                autoHandled=true;
+                if(show){
+                    if(!open){skinWaitStarted=System.currentTimeMillis();displayedFrame=false;}
+                    openedAt=System.currentTimeMillis();open=true;dailyPending=true;
+                }
+                requestedOpen=false;
+            });
         });
     }
     @net.runelite.client.eventbus.Subscribe
     public void onClientTick(net.runelite.api.events.ClientTick event){
         if(!running||skin==null)return;
-        if(!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null){
-            resetOpen();return;
-        }
+        updateSession();
+        if(!config.announcementBoardEnabled()){resetOpen();return;}
+        if(client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null)return;
         // Warm the cache independently of the announcement HTTP response.
         if(!skinReady&&System.currentTimeMillis()>=skinRetry){
             skinRetry=System.currentTimeMillis()+1000;
@@ -268,7 +318,11 @@ public class AnnouncementBoardManager {
                 }
                 label(g,detail?"Wydarzenie klanowe":"Tablica ogloszen klanu",left+(detail?31:0),y+39,RED);
                 g.setFont(FontManager.getRunescapeFont());
-                contentArea=new Rectangle(left+4,y+55,Math.max(10,innerW-24),Math.max(30,h-94));
+                String coffer=cofferValue;
+                String footerLabel="Kufer klanowy: ";
+                java.util.List<String> footerLines=coffer==null?Collections.emptyList():wrap(g,coffer,Math.max(20,innerW-8-width(g,footerLabel)));
+                int footerExtra=footerLines.isEmpty()?0:16*footerLines.size();
+                contentArea=new Rectangle(left+4,y+55,Math.max(10,innerW-24),Math.max(30,h-94-footerExtra));
                 int sx=right-8,sy=contentArea.y,sh=contentArea.height;
                 int cx=contentArea.x,cw=contentArea.width;
                 maxScroll=0;
@@ -310,6 +364,12 @@ public class AnnouncementBoardManager {
                     center(body,"Opis wydarzenia:",cx,cw,yy,BLUE);yy+=18;
                     for(String line:desc){center(body,line,cx,cw,yy,RED);yy+=16;}
                     body.dispose();drawScrollbar(g,sx,sy,sh,total);
+                }
+                if(!footerLines.isEmpty()){
+                    int footerY=y+h-24-(footerLines.size()-1)*16;
+                    divider(g,left+4,footerY-13,Math.max(10,innerW-8));
+                    label(g,footerLabel,left+4,footerY,RED);
+                    for(int i=0;i<footerLines.size();i++)label(g,footerLines.get(i),left+4+width(g,footerLabel),footerY+i*16,BLUE);
                 }
                 if(!loading)displayedFrame=true;
             }finally{g.dispose();}
