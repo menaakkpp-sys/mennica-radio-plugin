@@ -32,6 +32,7 @@ public class PartyFinderManager {
     private int yesIcon=-1,noIcon=-1,markerCounter;
     private static final java.util.regex.Pattern MARKER=java.util.regex.Pattern.compile("<col=02([0-9a-fA-F]{4})></col>");
     private final Map<Integer,TrackedLine> tracked=new LinkedHashMap<>();
+    private final Set<String> actionableIds=new HashSet<>();
     private static final class TrackedLine {
         final String id,marker; final MessageNode node; String text;
         TrackedLine(String id,String marker,MessageNode node,String text){this.id=id;this.marker=marker;this.node=node;this.text=text;}
@@ -49,10 +50,11 @@ public class PartyFinderManager {
         if(!m.find())return null;
         return tracked.get(Integer.parseInt(m.group(1),16));
     }
-    private boolean actionable(TrackedLine line){return line!=null&&active.containsValue(line.id)&&!hidden.contains(line.id);}
+    private boolean actionable(TrackedLine line){return line!=null&&actionableIds.contains(line.id)&&!hidden.contains(line.id);}
     private MessageNode addTracked(String id,String text){
         int key=(++markerCounter)&65535;String marker=String.format(java.util.Locale.ROOT,"<col=02%04x></col>",key);
-        MessageNode node=client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",marker+text,"");
+        MessageNode node=client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");
+        node.setValue(marker+text);node.setRuneLiteFormatMessage(null);
         tracked.put(key,new TrackedLine(id,marker,node,text));
         while(tracked.size()>256)tracked.remove(tracked.keySet().iterator().next());
         client.refreshChat();return node;
@@ -215,7 +217,7 @@ public class PartyFinderManager {
         synchronized(hitboxes){hitboxes.clear();}
         if(executor!=null) executor.shutdownNow();
         SwingUtilities.invokeLater(() -> { if(navigation!=null) toolbar.removeNavigation(navigation); });
-        clientThread.invoke(() -> {hidden.clear(); reminders.clear(); messages.clear(); previous.clear(); active.clear(); tracked.clear(); client.refreshChat();});
+        clientThread.invoke(() -> {hidden.clear(); reminders.clear(); messages.clear(); previous.clear(); active.clear(); tracked.clear(); actionableIds.clear(); client.refreshChat();});
     }
     private void submit(String action,String id,String activity,int capacity) {
         if(!running || !config.partyFinderEnabled()) return;
@@ -225,7 +227,7 @@ public class PartyFinderManager {
                 if(wasLoggedIn && client.getGameState()!=GameState.HOPPING && client.getGameState()!=GameState.LOADING) {
                     wasLoggedIn=false;
                     if(lastName!=null && executor!=null && !executor.isShutdown()) executor.execute(() -> request("cancel","","",0,lastName));
-                    active.clear();
+                    active.clear(); actionableIds.clear(); tracked.clear();
                 }
                 return;
             }
@@ -264,45 +266,55 @@ public class PartyFinderManager {
         return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
     }
     private void announce(JsonArray parties) {
-        if(client.getGameState()!=GameState.LOGGED_IN) return;
-        long now=System.currentTimeMillis(); active.clear();
-        for(JsonElement element:parties) {
-            JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
-            String text=line(p);
-            if(config.partyFinderTestMode() && p.get("owned").getAsBoolean()) {
-                String testId="test:"+id;
-                String testText=text+" ";
-                if(!hidden.contains(testId) && p.getAsJsonArray("members").size()<p.get("capacity").getAsInt() && testParties.size()<5) active.put(testText,testId);
-                if(!hidden.contains(testId)) {
-                    MessageNode old=testMessages.get(id);
-                    if(old==null || now-reminders.getOrDefault(testId,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
-                        testMessages.put(id,addTracked(testId,testText));
-                        testPrevious.put(id,testText);reminders.put(testId,now);
-                    }
-                }
-            }
-            if(hidden.contains(id)) continue;
-            boolean member=p.get("joined").getAsBoolean()||p.get("owned").getAsBoolean();
+        if(client.getGameState()!=GameState.LOGGED_IN)return;
+        long now=System.currentTimeMillis();
+        Set<String> before=new HashSet<>(actionableIds);
+        actionableIds.clear();active.clear();
+        Map<String,String> latest=new HashMap<>();
+        Set<String> ids=new HashSet<>();
+        for(JsonElement element:parties){
+            JsonObject p=element.getAsJsonObject();String id=p.get("id").getAsString(),text=line(p);
+            ids.add(id);ids.add("test:"+id);latest.put(id,text);latest.put("test:"+id,text);
             boolean full=p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt();
-            if(member||full) {if(!text.equals(previous.get(id))) {client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");previous.put(id,text);} continue;}
-            if(!p.get("joined").getAsBoolean()) active.put(text,id);
-            if(!text.equals(previous.get(id)) || now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
-                messages.put(id,addTracked(id,text)); reminders.put(id,now); previous.put(id,text);
-            } else if(!text.equals(previous.get(id)) && messages.containsKey(id)) {
-                MessageNode node=messages.get(id);
-                if(previous.get(id).equals(node.getValue())) {node.setValue(text);node.setRuneLiteFormatMessage(null);client.refreshChat();}
-                previous.put(id,text);
+            boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
+            if(config.partyFinderTestMode()&&owned&&!full&&testParties.size()<5&&!hidden.contains("test:"+id))actionableIds.add("test:"+id);
+            if(!owned&&!joined&&!full&&!hidden.contains(id)){actionableIds.add(id);active.put(text,id);}
+        }
+        boolean changed=!before.equals(actionableIds);
+        Iterator<TrackedLine> it=tracked.values().iterator();
+        while(it.hasNext()){
+            TrackedLine entry=it.next();
+            if(!Objects.equals(entry.node.getValue(),entry.marker+entry.text)){it.remove();continue;}
+            String updated=latest.get(entry.id);
+            if(updated!=null&&!updated.equals(entry.text)){
+                entry.text=updated;entry.node.setValue(entry.marker+updated);entry.node.setRuneLiteFormatMessage(null);changed=true;
             }
         }
-        boolean changed=false;
-        for(TrackedLine entry:tracked.values()) {
-            if(!entry.node.getValue().equals(entry.marker+entry.text))continue;
-            String updated=null;
-            for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();String id=p.get("id").getAsString();if(entry.id.equals(id)||entry.id.equals("test:"+id)){updated=line(p)+(entry.id.startsWith("test:")?" ":"");break;}}
-            if(updated!=null&&!updated.equals(entry.text)){entry.text=updated;entry.node.setValue(entry.marker+updated);entry.node.setRuneLiteFormatMessage(null);changed=true;}
+        for(JsonElement element:parties){
+            JsonObject p=element.getAsJsonObject();String id=p.get("id").getAsString(),text=line(p),testId="test:"+id;
+            long interval=Math.max(5,config.partyFinderReminderSeconds())*1000L;
+            if(actionableIds.contains(testId)&&(!testMessages.containsKey(id)||now-reminders.getOrDefault(testId,0L)>=interval)){
+                testMessages.put(id,addTracked(testId,text));reminders.put(testId,now);
+            }
+            if(hidden.contains(id))continue;
+            if(!actionableIds.contains(id)){
+                if(!text.equals(previous.get(id))){client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");previous.put(id,text);}
+                continue;
+            }
+            if(!messages.containsKey(id)||now-reminders.getOrDefault(id,0L)>=interval){
+                messages.put(id,addTracked(id,text));reminders.put(id,now);
+            }
+            previous.put(id,text);
         }
+        reminders.keySet().retainAll(ids);messages.keySet().retainAll(ids);previous.keySet().retainAll(ids);
+        testMessages.keySet().retainAll(ids);hidden.retainAll(ids);
         if(changed)client.refreshChat();
-        Set<String> ids=new HashSet<>(); for(JsonElement e:parties) {String id=e.getAsJsonObject().get("id").getAsString();ids.add(id);ids.add("test:"+id);} reminders.keySet().retainAll(ids); messages.keySet().retainAll(ids); previous.keySet().retainAll(ids); hidden.retainAll(ids);
+    }
+    @net.runelite.client.eventbus.Subscribe
+    public void onConfigChanged(net.runelite.client.events.ConfigChanged event){
+        if(!"mennica-radio".equals(event.getGroup())||!event.getKey().startsWith("partyFinder"))return;
+        if(!event.getKey().equals("partyFinderEnabled")&&!event.getKey().equals("partyFinderTestMode"))return;
+        clientThread.invoke(()->{if(!config.partyFinderEnabled()){actionableIds.clear();active.clear();}else if(!config.partyFinderTestMode())actionableIds.removeIf(id->id.startsWith("test:"));client.refreshChat();});
     }
     public void addMenu(String text) {
         String id=active.get(text); if(id==null || hidden.contains(id)) return;
