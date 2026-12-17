@@ -133,10 +133,15 @@ final class BossWeekManager
             return;
         }
 
+        JsonObject session = new JsonObject();
+        session.addProperty("token", kill.token);
+        session.addProperty("player", kill.player);
+        session.addProperty("clan", "Mennica");
+        session.addProperty("member", true);
         Request request = MennicaNetwork.request(this)
-            .url(MennicaNetwork.BASE + "/api/boss-week")
-            .header("Accept", "application/json")
-            .get()
+            .url(MennicaNetwork.BASE + "/api/boss-week/session")
+            .header("Content-Type", "application/json")
+            .post(RequestBody.create(JSON, gson.toJson(session)))
             .build();
 
         serviceHttp.newCall(request).enqueue(new okhttp3.Callback()
