@@ -95,6 +95,7 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private OkHttpClient httpClient;
     @Inject private Gson gson;
     @Inject private ClanAchievementManager clanAchievementManager;
+    @Inject private PartyFinderManager partyFinderManager;
 
     private ScheduledExecutorService scheduler;
     private final AtomicBoolean requestInFlight = new AtomicBoolean(false);
@@ -149,6 +150,7 @@ public class MennicaRadioPlugin extends Plugin
         rareDropDiagnosticOverlay = new RareDropDiagnosticOverlay();
         overlayManager.add(rareDropDiagnosticOverlay);
         clanAchievementManager.startUp();
+        partyFinderManager.start();
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
@@ -251,6 +253,7 @@ public class MennicaRadioPlugin extends Plugin
     @Override
     protected void shutDown()
     {
+        partyFinderManager.stop();
         clanAchievementManager.shutDown();
         if (scheduler != null)
         {
