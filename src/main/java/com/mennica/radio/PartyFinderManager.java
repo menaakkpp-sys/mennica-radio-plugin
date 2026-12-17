@@ -88,17 +88,19 @@ public class PartyFinderManager {
                         if(id==null || hidden.contains(id)) continue;
                         Rectangle b=w.getBounds();
                         int x=-1;
-                        java.util.regex.Matcher prefix=java.util.regex.Pattern.compile("\\[[^\\]\\r\\n]+\\]").matcher(raw.substring(0,Math.max(0,raw.length()-matched.length())));
-                        while(prefix.find()) {
-                            if(!prefix.group().matches("\\[\\d{1,2}:\\d{2}(:\\d{2})?\\]")) {
-                                x=b.x+g.getFontMetrics().stringWidth(raw.substring(0,prefix.start()));break;
-                            }
+                        int clan=raw.toLowerCase(java.util.Locale.ROOT).indexOf("[polska]");
+                        if(clan>=0 && clan<raw.length()-matched.length()) {
+                            x=b.x+g.getFontMetrics().stringWidth(raw.substring(0,clan));
                         }
                         if(x<0) for(net.runelite.api.widgets.Widget channel:children) {
                             if(channel==null || channel.getText()==null || channel.isHidden()) continue;
                             String label=net.runelite.client.util.Text.removeTags(channel.getText()).trim();
                             Rectangle cb=channel.getBounds();
-                            if(Math.abs(cb.y-b.y)<3 && cb.x<b.x && label.matches("\\[[^\\]]+\\]") && !label.matches("\\[\\d{1,2}:\\d{2}(:\\d{2})?\\]") && cb.x+35<=b.x) {x=cb.x;break;}
+                            int pos=label.toLowerCase(java.util.Locale.ROOT).indexOf("[polska]");
+                            if(pos>=0 && Math.abs(cb.y-b.y)<=5 && cb.x<=b.x && channel!=w) {
+                                int candidate=cb.x+g.getFontMetrics().stringWidth(label.substring(0,pos));
+                                if(candidate+35<=b.x+2){x=candidate;break;}
+                            }
                         }
                         if(x>=0) drawButtons(g,clip,x,b.y,id);
                         if(config.partyFinderTestMode()) {
