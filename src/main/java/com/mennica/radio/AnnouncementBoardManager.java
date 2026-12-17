@@ -29,6 +29,11 @@ public class AnnouncementBoardManager {
     @Inject private OverlayManager overlays;
     @Inject private ClientToolbar toolbar;
     @Inject private SpriteManager sprites;
+    @Inject private net.runelite.client.eventbus.EventBus eventBus;
+    private QuestJournalSkin skin;
+    private boolean skinReady,modelReady;
+    private long skinRetry;
+    private boolean showingList;
     @Inject private net.runelite.client.input.MouseManager mouseManager;
     @Inject private net.runelite.client.input.KeyManager keyManager;
     private ScheduledExecutorService executor;
@@ -42,6 +47,8 @@ public class AnnouncementBoardManager {
     private volatile String error="";
     private volatile java.util.List<JsonObject> events=Collections.emptyList();
     private volatile int page,scrollY,maxScroll;
+    private Rectangle scrollbarTrack=new Rectangle(),scrollbarThumb=new Rectangle();
+    private int scrollGrab=-1;
     private volatile int boardX=-1,boardY=-1;
     private java.awt.Point dragOffset;
     private boolean captured;
@@ -53,9 +60,11 @@ public class AnnouncementBoardManager {
     private String today(){return LocalDate.now(ZONE).toString();}
     public void start(){
         running=true;
+        skin=new QuestJournalSkin(client);
+        eventBus.register(this);
         try{boardX=Integer.parseInt(settings.getConfiguration("mennica-radio","boardX"));boardY=Integer.parseInt(settings.getConfiguration("mennica-radio","boardY"));}catch(Exception ignored){}
         executor=Executors.newSingleThreadScheduledExecutor();
-        for(int id:new int[]{SpriteID.LETTER,SpriteID.SCROLL_ICON,SpriteID.CloseButtons.PARCHMENT,SpriteID.CloseButtons.PARCHMENT_HOVERED,SpriteID.ScrollbarParchmentV2.UP,SpriteID.ScrollbarParchmentV2.DOWN,SpriteID.ScrollbarParchmentDraggerV2.TOP,SpriteID.ScrollbarParchmentDraggerV2.MIDDLE,SpriteID.ScrollbarParchmentDraggerV2.BOTTOM,SpriteID.ScrollbarParchmentDraggerV2.TRACK}){
+        for(int id:new int[]{SpriteID.SCROLL_ICON,SpriteID.CloseButtons.PARCHMENT,SpriteID.CloseButtons.PARCHMENT_HOVERED,SpriteID.ScrollbarParchmentV2.UP,SpriteID.ScrollbarParchmentV2.DOWN,SpriteID.ScrollbarParchmentDraggerV2.TOP,SpriteID.ScrollbarParchmentDraggerV2.MIDDLE,SpriteID.ScrollbarParchmentDraggerV2.BOTTOM,SpriteID.ScrollbarParchmentDraggerV2.TRACK}){
             sprites.getSpriteAsync(id,0,image->{if(image!=null)art.put(id,image);});
         }
         overlay=new Overlay(){
@@ -68,13 +77,14 @@ public class AnnouncementBoardManager {
                 synchronized(hits){
                     if(e.getButton()!=MouseEvent.BUTTON1||!config.announcementBoardEnabled())return e;
                     captured=false;
+                    if(open&&scrollbarThumb.contains(e.getPoint())&&maxScroll>0){scrollGrab=e.getY()-scrollbarThumb.y;captured=true;e.consume();return e;}
                     for(Map.Entry<Rectangle,Runnable> h:hits.entrySet())if(h.getKey().contains(e.getPoint())){captured=true;e.consume();h.getValue().run();return e;}
                     if(open&&header.contains(e.getPoint())){dragOffset=new java.awt.Point(e.getX()-frame.x,e.getY()-frame.y);captured=true;e.consume();}
                     else if(open&&frame.contains(e.getPoint())){captured=true;e.consume();}
                 }return e;
             }
-            @Override public MouseEvent mouseDragged(MouseEvent e){if(dragOffset!=null){boardX=Math.max(0,e.getX()-dragOffset.x);boardY=Math.max(0,e.getY()-dragOffset.y);e.consume();}else if(captured)e.consume();return e;}
-            @Override public MouseEvent mouseReleased(MouseEvent e){if(dragOffset!=null){dragOffset=null;settings.setConfiguration("mennica-radio","boardX",boardX);settings.setConfiguration("mennica-radio","boardY",boardY);}if(captured)e.consume();return e;}
+            @Override public MouseEvent mouseDragged(MouseEvent e){if(scrollGrab>=0){int range=scrollbarTrack.height-scrollbarThumb.height;if(range>0)scrollY=Math.max(0,Math.min(maxScroll,(e.getY()-scrollGrab-scrollbarTrack.y)*maxScroll/range));e.consume();}else if(dragOffset!=null){boardX=Math.max(0,e.getX()-dragOffset.x);boardY=Math.max(0,e.getY()-dragOffset.y);e.consume();}else if(captured)e.consume();return e;}
+            @Override public MouseEvent mouseReleased(MouseEvent e){scrollGrab=-1;if(dragOffset!=null){dragOffset=null;settings.setConfiguration("mennica-radio","boardX",boardX);settings.setConfiguration("mennica-radio","boardY",boardY);}if(captured)e.consume();return e;}
             @Override public MouseEvent mouseClicked(MouseEvent e){if(captured){captured=false;e.consume();}return e;}
         };
         wheel=e->{synchronized(hits){if(open&&frame.contains(e.getPoint())){scroll(e.getWheelRotation()*42);e.consume();}}return e;};
@@ -113,7 +123,7 @@ public class AnnouncementBoardManager {
                 clientThread.invoke(()->{
                     loading=false;
                     if(!running||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN)return;
-                    events=Collections.unmodifiableList(result);page=0;scrollY=0;error="";
+                    events=Collections.unmodifiableList(result);page=0;scrollY=0;showingList=result.size()>1;error="";
                     if(requestedOpen||(!manual&&(!result.isEmpty()||config.announcementBoardEmpty()))){openedAt=System.currentTimeMillis();open=true;}
                     if(!manual||open)settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());
                     requestedOpen=false;
@@ -121,9 +131,38 @@ public class AnnouncementBoardManager {
             }catch(Exception e){loading=false;retryAfter=System.currentTimeMillis()+60000;if(requestedOpen){error="Nie udalo sie pobrac wydarzen.";requestedOpen=false;}}
         });
     }
+    @net.runelite.client.eventbus.Subscribe
+    public void onClientTick(net.runelite.api.events.ClientTick event){
+        if(!running||skin==null)return;
+        if(!open||!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN){
+            skin.remove();modelReady=false;return;
+        }
+        // A genuine quest journal always takes precedence over our announcement window.
+        net.runelite.api.widgets.Widget actual=client.getWidget(net.runelite.api.gameval.InterfaceID.QuestjournalOverview.CONTAINER);
+        net.runelite.api.widgets.Widget old=client.getWidget(net.runelite.api.gameval.InterfaceID.Questjournal.CONTAINER);
+        if((actual!=null&&!actual.isHidden())||(old!=null&&!old.isHidden())){close();skin.remove();modelReady=false;return;}
+        if(!skinReady&&System.currentTimeMillis()>=skinRetry){
+            skinRetry=System.currentTimeMillis()+1000;
+            skinReady=skin.load();
+            if(skinReady){
+                for(int id:new int[]{skin.closeSprite(),skin.backSprite()})if(id>=0)sprites.getSpriteAsync(id,0,img->{if(img!=null)art.put(id,img);});
+            }
+        }
+        if(skinReady&&skin.isModel()){
+            Rectangle r=boardBounds();
+            modelReady=skin.syncModel(r.x,r.y,r.width,r.height);
+        }
+    }
+    private Rectangle boardBounds(){
+        int w=Math.min(512,Math.max(1,client.getCanvasWidth()-10)),h=Math.min(334,Math.max(1,client.getCanvasHeight()-10));
+        int x=Math.max(0,Math.min(client.getCanvasWidth()-w,boardX<0?(client.getCanvasWidth()-w)/2:boardX)),y=Math.max(0,Math.min(client.getCanvasHeight()-h,boardY<0?(client.getCanvasHeight()-h)/2:boardY));
+        return new Rectangle(x,y,w,h);
+    }
     private String value(JsonObject e,String key){return e.has(key)&&!e.get(key).isJsonNull()?e.get(key).getAsString():"";}
-    private void label(Graphics2D g,String s,int x,int y,Color color){g.setColor(color);g.drawString(s,x,y);}
-    private void center(Graphics2D g,String s,int x,int w,int y,Color color){label(g,s,x+(w-g.getFontMetrics().stringWidth(s))/2,y,color);}
+    private QuestJournalSkin.BitmapFont font(Graphics2D g){return skin==null?null:g.getFont().equals(FontManager.getRunescapeBoldFont())?skin.title():skin.body();}
+    private int width(Graphics2D g,String s){QuestJournalSkin.BitmapFont f=font(g);return f==null?g.getFontMetrics().stringWidth(s):f.width(s);}
+    private void label(Graphics2D g,String s,int x,int y,Color color){QuestJournalSkin.BitmapFont f=font(g);if(f!=null)f.draw(g,s,x,y,color);else{g.setColor(color);g.drawString(s,x,y);}}
+    private void center(Graphics2D g,String s,int x,int w,int y,Color color){label(g,s,x+(w-width(g,s))/2,y,color);}
     private void sprite(Graphics2D g,int id,Rectangle r){BufferedImage a=art.get(id);if(a!=null)g.drawImage(a,r.x,r.y,r.width,r.height,null);}
     private void textButton(Graphics2D g,String s,Rectangle r,Runnable action){
         g.setColor(new Color(183,149,91));g.fillRect(r.x,r.y,r.width,r.height);
@@ -141,9 +180,9 @@ public class AnnouncementBoardManager {
             String line="";
             for(String word:paragraph.split("\\s+")){
                 if(word.isEmpty())continue;
-                if(!line.isEmpty()&&g.getFontMetrics().stringWidth(line+" "+word)>width){lines.add(line);line="";}
-                while(g.getFontMetrics().stringWidth(word)>width&&word.length()>1){
-                    int n=word.length()-1;while(n>1&&g.getFontMetrics().stringWidth(word.substring(0,n))>width)n--;
+                if(!line.isEmpty()&&width(g,line+" "+word)>width){lines.add(line);line="";}
+                while(width(g,word)>width&&word.length()>1){
+                    int n=word.length()-1;while(n>1&&width(g,word.substring(0,n))>width)n--;
                     if(!line.isEmpty()){lines.add(line);line="";}lines.add(word.substring(0,n));word=word.substring(n);
                 }
                 line=line.isEmpty()?word:line+" "+word;
@@ -152,19 +191,30 @@ public class AnnouncementBoardManager {
     }
     private void scroll(int delta){scrollY=Math.max(0,Math.min(maxScroll,scrollY+delta));}
     private void next(int delta){page=Math.max(0,Math.min(events.size()-1,page+delta));scrollY=0;}
-    private void parchment(Graphics2D g,int x,int y,int w,int h){
-        g.setColor(new Color(0,0,0,120));g.fillRect(x+4,y+4,w,h);
-        BufferedImage paper=art.get(SpriteID.LETTER);
-        if(paper!=null&&paper.getWidth()>70&&paper.getHeight()>70){g.drawImage(paper,x,y,w,h,null);}
-        else {
-            g.setColor(PAPER);g.fillRect(x,y,w,h);
-            g.setColor(new Color(117,80,40));g.drawRect(x,y,w-1,h-1);g.drawRect(x+3,y+3,w-7,h-7);
-            g.setColor(new Color(240,213,157));g.drawRect(x+5,y+5,w-11,h-11);
+    private void divider(Graphics2D g,int x,int y,int w){g.setColor(new Color(89,70,43));g.drawLine(x,y,x+w,y);}
+    private void link(Graphics2D g,String text,int x,int w,int y,Runnable action){
+        center(g,text,x,w,y,BLUE);int tw=width(g,text);
+        hits.put(new Rectangle(x+(w-tw)/2-3,y-12,tw+6,16),action);
+    }
+    private void drawScrollbar(Graphics2D g,int sx,int sy,int sh,int total){
+        int track=Math.max(1,sh-32);
+        scrollbarTrack=new Rectangle(sx,sy+16,16,track);
+        sprite(g,SpriteID.ScrollbarParchmentDraggerV2.TRACK,scrollbarTrack);
+        spriteButton(g,SpriteID.ScrollbarParchmentV2.UP,"^",new Rectangle(sx,sy,16,16),()->scroll(-48));
+        spriteButton(g,SpriteID.ScrollbarParchmentV2.DOWN,"v",new Rectangle(sx,sy+sh-16,16,16),()->scroll(48));
+        int thumb=Math.min(track,Math.max(12,track*sh/Math.max(sh,total)));
+        int ty=sy+16+(maxScroll==0?0:(track-thumb)*scrollY/maxScroll);
+        scrollbarThumb=new Rectangle(sx,ty,16,thumb);
+        sprite(g,SpriteID.ScrollbarParchmentDraggerV2.MIDDLE,scrollbarThumb);
+        int cap=Math.min(5,thumb/2);
+        if(cap>0){
+            sprite(g,SpriteID.ScrollbarParchmentDraggerV2.TOP,new Rectangle(sx,ty,16,cap));
+            sprite(g,SpriteID.ScrollbarParchmentDraggerV2.BOTTOM,new Rectangle(sx,ty+thumb-cap,16,cap));
         }
     }
     private Dimension paintBoard(Graphics2D original){
         synchronized(hits){
-            hits.clear();
+            hits.clear();scrollbarTrack=new Rectangle();scrollbarThumb=new Rectangle();
             if(!config.announcementBoardEnabled()||client.getGameState()!=GameState.LOGGED_IN)return null;
             Graphics2D g=(Graphics2D)original.create();
             try{
@@ -173,60 +223,80 @@ public class AnnouncementBoardManager {
                 g.setFont(FontManager.getRunescapeSmallFont());
                 Rectangle launcher=new Rectangle(12,12,100,26);
                 if(!open){textButton(g,"Ogloszenia",launcher,()->load(true));return null;}
-                int w=Math.min(512,client.getCanvasWidth()-30),h=Math.min(334,client.getCanvasHeight()-30);
+                Rectangle r=boardBounds();int x=r.x,y=r.y,w=r.width,h=r.height;
                 if(w<220||h<220)return null;
-                int x=Math.max(0,Math.min(client.getCanvasWidth()-w,boardX<0?(client.getCanvasWidth()-w)/2:boardX)),y=Math.max(0,Math.min(client.getCanvasHeight()-h,boardY<0?(client.getCanvasHeight()-h)/2:boardY));
-                frame=new Rectangle(x,y,w,h);header=new Rectangle(x,y,w,48);
-                if(config.announcementBoardAnimation())g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,Math.max(0f,Math.min(1f,(System.currentTimeMillis()-openedAt)/180f))));
-                parchment(g,x,y,w,h);
+                if(!skinReady||skin==null||(skin.isModel()&&!modelReady)){
+                    textButton(g,"Zamknij",new Rectangle(x+w/2-45,y+h/2+8,90,25),this::close);
+                    g.setColor(Color.BLACK);g.fillRect(x+16,y+h/2-20,w-32,24);
+                    g.setColor(Color.WHITE);g.drawString("Wczytywanie oryginalnego Quest Journal...",x+24,y+h/2-4);
+                    return null;
+                }
+                frame=r;header=new Rectangle(x+35,y+18,w-70,42);
+                if(!skin.isModel()){
+                    if(config.announcementBoardAnimation())g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,Math.max(0f,Math.min(1f,(System.currentTimeMillis()-openedAt)/180f))));
+                    if(!skin.drawGraphic(g,x,y,w,h))return null;
+                }
                 g.setFont(FontManager.getRunescapeBoldFont());
-                center(g,"Tablica ogloszen klanu",x,w,y+27,RED);
-                spriteButton(g,SpriteID.CloseButtons.PARCHMENT,"X",new Rectangle(x+w-30,y+10,20,20),this::close);
-                g.setFont(FontManager.getRunescapeFont());
-                center(g,"Nadchodzace wydarzenia",x,w,y+44,INK);
-                g.setColor(new Color(128,91,46));g.drawLine(x+19,y+51,x+w-19,y+51);
+                int left=x+44,right=x+w-48,innerW=right-left;
+                int close=skin.closeSprite()>=0?skin.closeSprite():SpriteID.CloseButtons.PARCHMENT;
+                spriteButton(g,close,"X",new Rectangle(right-20,y+24,22,22),this::close);
                 java.util.List<JsonObject> rows=events;
-                contentArea=new Rectangle(x+23,y+60,w-62,h-110);
+                int index=Math.max(0,Math.min(page,rows.size()-1));
+                boolean detail=!showingList&&!rows.isEmpty();
+                if(detail){
+                    int back=skin.backSprite();
+                    if(back>=0)spriteButton(g,back,"<",new Rectangle(left,y+24,22,22),()->{showingList=true;scrollY=0;});
+                    else textButton(g,"<",new Rectangle(left,y+24,22,22),()->{showingList=true;scrollY=0;});
+                }
+                label(g,detail?"Wydarzenie klanowe":"Tablica ogloszen klanu",left+(detail?31:0),y+39,RED);
+                g.setFont(FontManager.getRunescapeFont());
+                contentArea=new Rectangle(left+4,y+55,Math.max(10,innerW-24),Math.max(30,h-94));
+                int sx=right-8,sy=contentArea.y,sh=contentArea.height;
+                int cx=contentArea.x,cw=contentArea.width;
                 maxScroll=0;
-                if(loading)center(g,"Pobieranie wydarzen...",x,w,y+85,INK);
-                else if(!error.isEmpty()){center(g,error,x,w,y+85,RED);textButton(g,"Ponow",new Rectangle(x+w/2-45,y+98,90,25),()->load(true));}
-                else if(rows.isEmpty())center(g,"Brak nadchodzacych wydarzen.",x,w,y+85,INK);
-                else{
-                    int index=Math.max(0,Math.min(page,rows.size()-1));JsonObject e=rows.get(index);
-                    g.setFont(FontManager.getRunescapeBoldFont());
-                    java.util.List<String> titles=wrap(g,value(e,"name"),contentArea.width-6);
-                    g.setFont(FontManager.getRunescapeFont());
-                    java.util.List<String> desc=wrap(g,value(e,"description").isEmpty()?"Brak opisu wydarzenia.":value(e,"description"),contentArea.width-6);
-                    String date=value(e,"start");try{date=Instant.parse(date).atZone(ZONE).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"));}catch(Exception ignored){}
-                    String interested=value(e,"interested");if(interested.isEmpty())interested="brak danych";
-                    java.util.List<String> place=wrap(g,value(e,"location"),contentArea.width-6);
-                    int total=titles.size()*18+58+desc.size()*16+(value(e,"location").isEmpty()?0:place.size()*16+8);
-                    maxScroll=Math.max(0,total-contentArea.height);scroll(0);
+                if(loading)center(g,"Pobieranie wydarzen...",cx,cw,y+83,BLUE);
+                else if(!error.isEmpty()){center(g,error,cx,cw,y+83,RED);link(g,"Ponow",cx,cw,y+106,()->load(true));}
+                else if(rows.isEmpty())center(g,"Brak nadchodzacych wydarzen.",cx,cw,y+83,BLUE);
+                else if(showingList){
+                    int total=40+rows.size()*38;maxScroll=Math.max(0,total-sh);scroll(0);
                     Graphics2D body=(Graphics2D)g.create();body.clip(contentArea);
-                    int yy=contentArea.y+15-scrollY;
-                    body.setFont(FontManager.getRunescapeBoldFont());
-                    for(String title:titles){center(body,title,contentArea.x,contentArea.width,yy,RED);yy+=18;}
-                    body.setFont(FontManager.getRunescapeFont());center(body,"Data: "+date,contentArea.x,contentArea.width,yy+4,BLUE);yy+=21;
-                    center(body,"Zainteresowani: "+interested,contentArea.x,contentArea.width,yy,INK);yy+=24;
-                    if(!value(e,"location").isEmpty()){for(String p:place){label(body,p,contentArea.x+3,yy,BLUE);yy+=16;}yy+=8;}
-                    for(String line:desc){label(body,line,contentArea.x+3,yy,INK);yy+=16;}body.dispose();
-                    int sx=x+w-32,sy=contentArea.y,sh=contentArea.height;
-                    sprite(g,SpriteID.ScrollbarParchmentDraggerV2.TRACK,new Rectangle(sx,sy+16,16,Math.max(1,sh-32)));
-                    spriteButton(g,SpriteID.ScrollbarParchmentV2.UP,"^",new Rectangle(sx,sy,16,16),()->scroll(-48));
-                    spriteButton(g,SpriteID.ScrollbarParchmentV2.DOWN,"v",new Rectangle(sx,sy+sh-16,16,16),()->scroll(48));
-                    int track=Math.max(1,sh-32),thumb=Math.min(track,Math.max(16,track*contentArea.height/Math.max(contentArea.height,total)));
-                    int ty=sy+16+(maxScroll==0?0:(track-thumb)*scrollY/maxScroll);
-                    g.setColor(new Color(152,115,67));g.fillRect(sx+2,ty,12,thumb);
-                    sprite(g,SpriteID.ScrollbarParchmentDraggerV2.MIDDLE,new Rectangle(sx,ty,16,thumb));
+                    int yy=sy+15-scrollY;center(body,"Nadchodzace wydarzenia",cx,cw,yy,BLUE);yy+=13;divider(body,cx,yy,cw);yy+=18;
+                    for(int i=0;i<rows.size();i++){
+                        JsonObject e=rows.get(i);String name=value(e,"name");while(width(body,name)>cw-10&&name.length()>1)name=name.substring(0,name.length()-1);
+                        center(body,name,cx,cw,yy,RED);center(body,date(e),cx,cw,yy+15,BLUE);
+                        Rectangle hit=new Rectangle(cx,yy-12,cw,31).intersection(contentArea);final int selected=i;
+                        if(!hit.isEmpty())hits.put(hit,()->{page=selected;showingList=false;scrollY=0;});
+                        yy+=38;
+                    }body.dispose();drawScrollbar(g,sx,sy,sh,total);
+                }else{
+                    JsonObject e=rows.get(index);
+                    java.util.List<String> titles=wrap(g,value(e,"name"),cw-6);
+                    java.util.List<String> desc=wrap(g,value(e,"description").isEmpty()?"Brak opisu wydarzenia.":value(e,"description"),cw-6);
+                    java.util.List<String> place=wrap(g,value(e,"location"),cw-6);
+                    String interested=value(e,"interested");if(interested.isEmpty())interested="brak danych";
+                    int total=titles.size()*16+99+desc.size()*16+(value(e,"location").isEmpty()?0:place.size()*16+17);
+                    maxScroll=Math.max(0,total-sh);scroll(0);
+                    Graphics2D body=(Graphics2D)g.create();body.clip(contentArea);
+                    int yy=sy+13-scrollY;
+                    for(String title:titles){center(body,title,cx,cw,yy,RED);yy+=16;}
                     String url=value(e,"url");
-                    if(url.matches("https://discord\\.com/events/[0-9]+/[0-9]+"))textButton(g,"Otworz Discord",new Rectangle(x+22,y+h-36,126,24),()->SwingUtilities.invokeLater(()->{try{Desktop.getDesktop().browse(java.net.URI.create(url));}catch(Exception ignored){}}));
-                    textButton(g,"<",new Rectangle(x+w-121,y+h-36,28,24),()->next(-1));
-                    center(g,(index+1)+" / "+rows.size(),x+w-90,53,y+h-20,INK);
-                    textButton(g,">",new Rectangle(x+w-34,y+h-36,24,24),()->next(1));
+                    if(url.matches("https://discord\\.com/events/[0-9]+/[0-9]+")){
+                        String text="Zobacz na Discordzie";center(body,text,cx,cw,yy,BLUE);
+                        int tw=width(body,text);Rectangle hit=new Rectangle(cx+(cw-tw)/2-3,yy-12,tw+6,16).intersection(contentArea);
+                        if(!hit.isEmpty())hits.put(hit,()->SwingUtilities.invokeLater(()->{try{Desktop.getDesktop().browse(java.net.URI.create(url));}catch(Exception ignored){}}));
+                    }
+                    yy+=12;divider(body,cx,yy,cw);yy+=18;
+                    center(body,"Data:",cx,cw/2,yy,BLUE);center(body,"Zainteresowani:",cx+cw/2,cw/2,yy,BLUE);yy+=17;
+                    center(body,date(e),cx,cw/2,yy,RED);center(body,interested,cx+cw/2,cw/2,yy,RED);yy+=13;divider(body,cx,yy,cw);yy+=18;
+                    if(!value(e,"location").isEmpty()){center(body,"Miejsce:",cx,cw,yy,BLUE);yy+=17;for(String p:place){center(body,p,cx,cw,yy,RED);yy+=16;}}
+                    center(body,"Opis wydarzenia:",cx,cw,yy,BLUE);yy+=18;
+                    for(String line:desc){center(body,line,cx,cw,yy,RED);yy+=16;}
+                    body.dispose();drawScrollbar(g,sx,sy,sh,total);
                 }
             }finally{g.dispose();}
             return null;
         }
     }
-    public void stop(){running=false;close();if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);SwingUtilities.invokeLater(()->{if(navigation!=null)toolbar.removeNavigation(navigation);});}
+    private String date(JsonObject e){String date=value(e,"start");try{return Instant.parse(date).atZone(ZONE).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"));}catch(Exception ignored){return date;}}
+    public void stop(){running=false;close();eventBus.unregister(this);clientThread.invoke(()->{if(skin!=null)skin.remove();});if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);SwingUtilities.invokeLater(()->{if(navigation!=null)toolbar.removeNavigation(navigation);});}
 }
