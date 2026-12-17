@@ -21,6 +21,12 @@ public class PartyFinderManager {
     @Inject private OkHttpClient http;
     @Inject private Gson gson;
     @Inject private MennicaRadioConfig config;
+    @Inject private net.runelite.client.ui.overlay.OverlayManager overlays;
+    @Inject private net.runelite.client.input.MouseManager mouseManager;
+    private net.runelite.client.ui.overlay.Overlay buttons;
+    private net.runelite.client.input.MouseAdapter mouse;
+    private final Map<Rectangle,String> hitboxes = new LinkedHashMap<>();
+    private String pressed;
     private ScheduledExecutorService executor;
     private NavigationButton navigation;
     private PluginPanel panel;
@@ -42,6 +48,50 @@ public class PartyFinderManager {
             configManager.setConfiguration("mennica-radio","partyFinderToken",token);
         }
         running = true;
+        buttons = new net.runelite.client.ui.overlay.Overlay() {
+            { setPosition(net.runelite.client.ui.overlay.OverlayPosition.DYNAMIC); setLayer(net.runelite.client.ui.overlay.OverlayLayer.ABOVE_WIDGETS); }
+            @Override public Dimension render(Graphics2D g) {
+                synchronized(hitboxes) {
+                    hitboxes.clear();
+                    if(!running || !config.partyFinderEnabled()) return null;
+                    net.runelite.api.widgets.Widget scroll=client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.SCROLLAREA);
+                    if(scroll==null || scroll.isHidden()) return null;
+                    net.runelite.api.widgets.Widget[] children=scroll.getDynamicChildren();
+                    if(children==null) return null;
+                    Rectangle clip=scroll.getBounds();
+                    for(net.runelite.api.widgets.Widget w:children) {
+                        if(w==null || w.isHidden() || w.getText()==null) continue;
+                        String id=active.get(net.runelite.client.util.Text.removeTags(w.getText()));
+                        if(id==null || hidden.contains(id)) continue;
+                        Rectangle b=w.getBounds();
+                        int x=Math.min(b.x+g.getFontMetrics().stringWidth(net.runelite.client.util.Text.removeTags(w.getText()))+5,clip.x+clip.width-38);
+                        int y=b.y;
+                        Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
+                        if(!clip.contains(yes)||!clip.contains(no)) continue;
+                        g.setColor(new Color(20,25,20,220));g.fill(yes);g.fill(no);
+                        g.setColor(Color.GREEN);g.drawLine(x+3,y+7,x+7,y+11);g.drawLine(x+7,y+11,x+13,y+3);
+                        g.setColor(Color.RED);g.drawLine(x+21,y+3,x+31,y+12);g.drawLine(x+31,y+3,x+21,y+12);
+                        hitboxes.put(yes,"join:"+id);hitboxes.put(no,"hide:"+id);
+                    }
+                }
+                return null;
+            }
+        };
+        overlays.add(buttons);
+        mouse=new net.runelite.client.input.MouseAdapter() {
+            private String hit(java.awt.event.MouseEvent e) {
+                synchronized(hitboxes) { for(Map.Entry<Rectangle,String> h:hitboxes.entrySet()) if(h.getKey().contains(e.getPoint())) return h.getValue(); }
+                return null;
+            }
+            @Override public java.awt.event.MouseEvent mousePressed(java.awt.event.MouseEvent e) {
+                if(e.getButton()==1 && (pressed=hit(e))!=null) e.consume(); return e;
+            }
+            @Override public java.awt.event.MouseEvent mouseReleased(java.awt.event.MouseEvent e) {
+                if(pressed!=null) {String action=pressed;pressed=null;e.consume();if(action.equals(hit(e))) {String id=action.substring(5);if(action.startsWith("join:")) submit("join",id,"",0);else hide(id);}} return e;
+            }
+            @Override public java.awt.event.MouseEvent mouseClicked(java.awt.event.MouseEvent e) {if(hit(e)!=null)e.consume();return e;}
+        };
+        mouseManager.registerMouseListener(mouse);
         executor = Executors.newSingleThreadScheduledExecutor();
         SwingUtilities.invokeLater(() -> {
             if (!running) return;
@@ -69,6 +119,9 @@ public class PartyFinderManager {
     }
     public void stop() {
         running=false;
+        if(buttons!=null) overlays.remove(buttons);
+        if(mouse!=null) mouseManager.unregisterMouseListener(mouse);
+        synchronized(hitboxes){hitboxes.clear();}
         if(executor!=null) executor.shutdownNow();
         SwingUtilities.invokeLater(() -> { if(navigation!=null) toolbar.removeNavigation(navigation); });
         clientThread.invoke(() -> {hidden.clear(); reminders.clear(); messages.clear(); previous.clear(); active.clear();});
@@ -105,8 +158,9 @@ public class PartyFinderManager {
         long now=System.currentTimeMillis(); active.clear();
         for(JsonElement element:parties) {
             JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
-            String text=line(p); active.put(text,id);
+            String text=line(p);
             if(hidden.contains(id)||p.get("joined").getAsBoolean()||p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()) continue;
+            active.put(text,id);
             if(now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
                 messages.put(id,client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"")); reminders.put(id,now); previous.put(id,text);
             } else if(!text.equals(previous.get(id)) && messages.containsKey(id)) {
@@ -115,7 +169,7 @@ public class PartyFinderManager {
                 previous.put(id,text);
             }
         }
-        Set<String> ids=new HashSet<>(active.values()); reminders.keySet().retainAll(ids); messages.keySet().retainAll(ids); previous.keySet().retainAll(ids); hidden.retainAll(ids);
+        Set<String> ids=new HashSet<>(); for(JsonElement e:parties) ids.add(e.getAsJsonObject().get("id").getAsString()); reminders.keySet().retainAll(ids); messages.keySet().retainAll(ids); previous.keySet().retainAll(ids); hidden.retainAll(ids);
     }
     public void addMenu(String text) {
         String id=active.get(text); if(id==null || hidden.contains(id)) return;
