@@ -34,7 +34,7 @@ public class PartyFinderManager {
     private JLabel status;
     private String token;
     private String testToken;
-    private volatile String testParty;
+    private final Map<Integer,String> testParties=new ConcurrentHashMap<>();
     private final Map<String,MessageNode> testMessages=new HashMap<>();
     private final Map<String,String> testPrevious=new HashMap<>();
     private volatile boolean running;
@@ -74,11 +74,13 @@ public class PartyFinderManager {
                         String id=active.get(net.runelite.client.util.Text.removeTags(w.getText()));
                         if(id==null || hidden.contains(id)) continue;
                         Rectangle b=w.getBounds();
-                        int x=Math.min(b.x+g.getFontMetrics().stringWidth(net.runelite.client.util.Text.removeTags(w.getText()))+5,clip.x+clip.width-38);
+                        int x=clip.x+clip.width-38;
+                        for(net.runelite.api.widgets.Widget channel:children) {if(channel!=null && channel.getText()!=null && net.runelite.client.util.Text.removeTags(channel.getText()).equals("[Polska]") && Math.abs(channel.getBounds().y-b.y)<3) {x=channel.getBounds().x;break;}}
+                        if(x==clip.x+clip.width-38 && b.x+g.getFontMetrics().stringWidth(net.runelite.client.util.Text.removeTags(w.getText()))>=x) continue;
                         int y=b.y;
                         Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
                         if(!clip.contains(yes)||!clip.contains(no)) continue;
-                        g.setColor(new Color(20,25,20,220));g.fill(yes);g.fill(no);
+                        g.setColor(new Color(20,25,20));g.fill(yes);g.fill(no);
                         g.setColor(Color.GREEN);g.drawLine(x+3,y+7,x+7,y+11);g.drawLine(x+7,y+11,x+13,y+3);
                         g.setColor(Color.RED);g.drawLine(x+21,y+3,x+31,y+12);g.drawLine(x+31,y+3,x+21,y+12);
                         hitboxes.put(yes,"join:"+id);hitboxes.put(no,"hide:"+id);
@@ -108,12 +110,12 @@ public class PartyFinderManager {
             panel = new PluginPanel() {};
             panel.setLayout(new BorderLayout());
             JPanel top = new JPanel(new GridLayout(0,1,3,3));
-            top.add(new JLabel("PARTY FINDER"));
+            top.setBorder(BorderFactory.createEmptyBorder(10,8,10,8)); JLabel title=new JLabel("PARTY FINDER");title.setFont(title.getFont().deriveFont(Font.BOLD,18f));top.add(title);
             JTextField activity = new JTextField();
             top.add(new JLabel("Aktywnosc")); top.add(activity);
             JSpinner capacity = new JSpinner(new SpinnerNumberModel(5,2,100,1));
             top.add(new JLabel("Maksymalna liczba graczy")); top.add(capacity);
-            JButton create = new JButton("SZUKAJ");
+            JButton create = new JButton("Rozpocznij rekrutacje");
             create.addActionListener(e -> submit("create","",activity.getText(),(Integer)capacity.getValue()));
             top.add(create);
             status = new JLabel("Wlacz Party Finder w ustawieniach");
@@ -149,14 +151,20 @@ public class PartyFinderManager {
         if(!running || !config.partyFinderEnabled()) return;
         JsonObject body=new JsonObject(); boolean test=action.equals("testJoin")||action.equals("testLeave");
         if(test && action.equals("testJoin") && !config.partyFinderTestMode()) return;
-        body.addProperty("token",test?testToken:token); body.addProperty("action",action.equals("testJoin")?"join":action.equals("testLeave")?"leave":action);
-        body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",test?"Test gracz":name);
+        int slot=0;
+        if(test) {
+            for(int i=1;i<=5;i++) if(action.equals("testJoin")?!testParties.containsKey(i):id.equals(testParties.get(i))) {slot=i;break;}
+            if(slot==0)return;
+        }
+        String session=test?java.util.UUID.nameUUIDFromBytes((testToken+":"+slot).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-","")+testToken.substring(0,12):token;
+        body.addProperty("token",session); body.addProperty("action",action.equals("testJoin")?"join":action.equals("testLeave")?"leave":action);
+        body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",test?"Testowy"+slot:name);
         Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
         try(Response response=http.newCall(req).execute()) {
             if(!running) return;
             if(!response.isSuccessful() || response.body()==null) { showStatus("Blad API: "+response.code()); return; }
-            if(test) {testParty=action.equals("testJoin")?id:null;submit("list","","",0);return;}
-            if(!config.partyFinderTestMode() && testParty!=null) submit("testLeave",testParty,"",0);
+            if(test) {if(action.equals("testJoin"))testParties.put(slot,id);else testParties.remove(slot);submit("list","","",0);return;}
+            if(!config.partyFinderTestMode()) for(String party:new ArrayList<>(testParties.values())) submit("testLeave",party,"",0);
             JsonArray parties=gson.fromJson(response.body().string(),JsonObject.class).getAsJsonArray("parties");
             if(parties==null) return;
             clientThread.invoke(() -> {if(running && config.partyFinderEnabled()) announce(parties);});
@@ -165,7 +173,8 @@ public class PartyFinderManager {
     }
     private void showStatus(String s) {SwingUtilities.invokeLater(() -> {if(status!=null) status.setText(s);});}
     private String line(JsonObject p) {
-        return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
+        StringJoiner names=new StringJoiner(", "); for(JsonElement n:p.getAsJsonArray("members")) names.add(n.getAsString());
+        return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+". ["+names+" "+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
     }
     private void announce(JsonArray parties) {
         if(client.getGameState()!=GameState.LOGGED_IN) return;
@@ -176,7 +185,7 @@ public class PartyFinderManager {
             if(config.partyFinderTestMode() && p.get("owned").getAsBoolean()) {
                 String testId="test:"+id;
                 String testText=text+" ";
-                if(!hidden.contains(testId) && p.getAsJsonArray("members").size()<p.get("capacity").getAsInt() && !id.equals(testParty)) active.put(testText,testId);
+                if(!hidden.contains(testId) && p.getAsJsonArray("members").size()<p.get("capacity").getAsInt() && testParties.size()<5) active.put(testText,testId);
                 if(!hidden.contains(testId)) {
                     MessageNode old=testMessages.get(id);
                     if(old==null || now-reminders.getOrDefault(testId,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
@@ -187,9 +196,12 @@ public class PartyFinderManager {
                     }
                 }
             }
-            if(hidden.contains(id)||p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()) continue;
+            if(hidden.contains(id)) continue;
+            boolean member=p.get("joined").getAsBoolean()||p.get("owned").getAsBoolean();
+            boolean full=p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt();
+            if(member||full) {if(!text.equals(previous.get(id))) {client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");previous.put(id,text);} continue;}
             if(!p.get("joined").getAsBoolean()) active.put(text,id);
-            if(now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
+            if(!text.equals(previous.get(id)) || now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
                 messages.put(id,client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"")); reminders.put(id,now); previous.put(id,text);
             } else if(!text.equals(previous.get(id)) && messages.containsKey(id)) {
                 MessageNode node=messages.get(id);
@@ -210,14 +222,14 @@ public class PartyFinderManager {
         status.setText("Aktywne druzyny: "+parties.size()); list.removeAll();
         for(JsonElement element:parties) {
             JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
-            JPanel card=new JPanel(new GridLayout(0,1)); card.add(new JLabel(line(p)));
+            JPanel card=new JPanel(new GridLayout(0,1,0,5)); card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,new Color(80,80,80)),BorderFactory.createEmptyBorder(10,8,10,8))); JLabel heading=new JLabel(p.get("activity").getAsString());heading.setFont(heading.getFont().deriveFont(Font.BOLD,15f));card.add(heading);card.add(new JLabel("Lider: "+p.get("organizer").getAsString()+" | "+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()));
             StringJoiner names=new StringJoiner(", "); for(JsonElement n:p.getAsJsonArray("members")) names.add(n.getAsString());
-            card.add(new JLabel(names.toString()));
+            for(JsonElement n:p.getAsJsonArray("members")) card.add(new JLabel("  "+n.getAsString()));
             boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
             JButton action=new JButton(owned?"Anuluj":joined?"Opusc":"\u2713 Dolacz");
             action.setEnabled(owned||joined||p.getAsJsonArray("members").size()<p.get("capacity").getAsInt());
             action.addActionListener(e -> submit(owned?"cancel":joined?"leave":"join",id,"",0)); card.add(action);
-            if(owned && id.equals(testParty)) {JButton leaveTest=new JButton("Opusc jako Test gracz");leaveTest.addActionListener(e -> submit("testLeave",id,"",0));card.add(leaveTest);}
+            if(owned && testParties.containsValue(id)) {JButton leaveTest=new JButton("Usun testowego gracza");leaveTest.addActionListener(e -> submit("testLeave",id,"",0));card.add(leaveTest);}
             JButton hide=new JButton("\u2717 Ukryj przypomnienia"); hide.addActionListener(e -> hide(id)); card.add(hide); list.add(card);
         }
         list.revalidate(); list.repaint();
