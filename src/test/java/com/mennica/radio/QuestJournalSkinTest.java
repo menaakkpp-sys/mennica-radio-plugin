@@ -16,13 +16,14 @@ public class QuestJournalSkinTest {
     }
     @Test public void decodesModelBackground(){
         ByteBuffer b=header(WidgetType.MODEL);
-        b.putInt(123456).putShort((short)0).putShort((short)0);
+        b.putInt(123456).putShort((short)-12).putShort((short)21);
         b.putShort((short)128).putShort((short)256).putShort((short)512);
-        b.putShort((short)900).putShort((short)-1);
+        b.putShort((short)900).putShort((short)-1).put((byte)1).putShort((short)0);
         QuestJournalSkin.Definition d=QuestJournalSkin.Definition.read(b.array());
         assertEquals(123456,d.id);assertEquals(512,d.width);assertEquals(334,d.height);
         assertEquals(128,d.rx);assertEquals(256,d.rz);assertEquals(512,d.ry);
         assertEquals(900,d.zoom);assertEquals(-1,d.animation);
+        assertEquals(-12,d.offsetX);assertEquals(21,d.offsetY);assertTrue(d.orthogonal);
     }
     @Test public void decodesGraphicBackground(){
         ByteBuffer b=header(WidgetType.GRAPHIC);
