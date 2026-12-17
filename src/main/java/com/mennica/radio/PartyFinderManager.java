@@ -27,6 +27,82 @@ public class PartyFinderManager {
     private net.runelite.client.input.MouseAdapter mouse;
     private final Map<Rectangle,String> hitboxes = new LinkedHashMap<>();
     private String pressed;
+    @Inject private net.runelite.client.game.ChatIconManager chatIcons;
+    @Inject private net.runelite.client.eventbus.EventBus eventBus;
+    private int yesIcon=-1,noIcon=-1,markerCounter;
+    private static final java.util.regex.Pattern MARKER=java.util.regex.Pattern.compile("<col=02([0-9a-fA-F]{4})></col>");
+    private final Map<Integer,TrackedLine> tracked=new LinkedHashMap<>();
+    private static final class TrackedLine {
+        final String id,marker; final MessageNode node; String text;
+        TrackedLine(String id,String marker,MessageNode node,String text){this.id=id;this.marker=marker;this.node=node;this.text=text;}
+    }
+    private java.awt.image.BufferedImage icon(boolean yes){
+        java.awt.image.BufferedImage image=new java.awt.image.BufferedImage(14,12,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g=image.createGraphics();g.setColor(new Color(38,33,24));g.fillRect(0,0,13,12);
+        g.setColor(yes?new Color(72,235,84):new Color(245,72,61));g.setStroke(new BasicStroke(2));
+        if(yes){g.drawLine(2,6,5,9);g.drawLine(5,9,11,2);}else{g.drawLine(3,2,10,9);g.drawLine(10,2,3,9);}g.dispose();return image;
+    }
+    private String tag(int index){return "<img="+index+">";}
+    private TrackedLine tracked(String text){
+        if(text==null)return null;
+        java.util.regex.Matcher m=MARKER.matcher(text);
+        if(!m.find())return null;
+        return tracked.get(Integer.parseInt(m.group(1),16));
+    }
+    private boolean actionable(TrackedLine line){return line!=null&&active.containsValue(line.id)&&!hidden.contains(line.id);}
+    private MessageNode addTracked(String id,String text){
+        int key=(++markerCounter)&65535;String marker=String.format(java.util.Locale.ROOT,"<col=02%04x></col>",key);
+        MessageNode node=client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",marker+text,"");
+        tracked.put(key,new TrackedLine(id,marker,node,text));
+        while(tracked.size()>256)tracked.remove(tracked.keySet().iterator().next());
+        client.refreshChat();return node;
+    }
+    @net.runelite.client.eventbus.Subscribe
+    public void onScriptPostFired(net.runelite.api.events.ScriptPostFired event){
+        if(event.getScriptId()!=84||!running||!config.partyFinderEnabled())return;
+        int yes=chatIcons.chatIconIndex(yesIcon),no=chatIcons.chatIconIndex(noIcon);
+        if(yes<0||no<0)return;
+        net.runelite.api.widgets.Widget scroll=client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.SCROLLAREA);
+        if(scroll==null||scroll.isHidden())return;
+        net.runelite.api.widgets.Widget[] rows=scroll.getDynamicChildren();
+        if(rows==null)return;
+        net.runelite.api.clan.ClanChannel channel=client.getClanChannel(net.runelite.api.clan.ClanID.CLAN);
+        String clan=channel==null?"Polska":channel.getName();
+        if(clan==null||clan.isEmpty())return;
+        java.util.regex.Pattern prefix=java.util.regex.Pattern.compile("\\[(?:<[^>]+>)*"+java.util.regex.Pattern.quote(clan)+"(?:<[^>]+>)*\\]",java.util.regex.Pattern.CASE_INSENSITIVE);
+        String pair=tag(yes)+tag(no);
+        for(int i=0;i+3<rows.length;i+=4){
+            net.runelite.api.widgets.Widget msg=rows[i+1];
+            if(msg==null||msg.isHidden())continue;
+            TrackedLine line=tracked(msg.getText());if(!actionable(line))continue;
+            for(int offset:new int[]{2,0}){
+                net.runelite.api.widgets.Widget name=rows[i+offset];
+                if(name==null||name.isHidden()||name.getText()==null||name.getFont()==null)continue;
+                java.util.regex.Matcher m=prefix.matcher(name.getText());
+                if(m.find()){
+                    String replacement=m.replaceFirst(java.util.regex.Matcher.quoteReplacement(pair));
+                    if(name.getFont().getTextWidth(replacement)<=name.getWidth()) {name.setText(replacement);name.revalidate();}
+                    break;
+                }
+            }
+            if(config.partyFinderTestMode()&&msg.getFont()!=null){
+                String original=msg.getText();
+                if(!original.contains(pair)&&msg.getFont().getTextWidth(original+" "+pair)<=msg.getWidth()){
+                    msg.setText(original+" "+pair);msg.revalidate();
+                }
+            }
+        }
+    }
+    private void iconHits(net.runelite.api.widgets.Widget widget,Rectangle clip,TrackedLine line,int yes,int no){
+        if(widget==null||widget.isHidden()||widget.getText()==null||widget.getFont()==null)return;
+        String raw=widget.getText();Rectangle b=widget.getBounds();
+        for(int index:new int[]{yes,no}){
+            int pos=raw.indexOf(tag(index));if(pos<0)continue;
+            int x=b.x+widget.getFont().getTextWidth(raw.substring(0,pos));
+            Rectangle rect=new Rectangle(x,b.y,14,12);
+            if(clip.contains(rect)&&b.contains(rect))hitboxes.put(rect,(index==yes?"join:":"hide:")+line.id);
+        }
+    }
     private ScheduledExecutorService executor;
     private NavigationButton navigation;
     private PluginPanel panel;
@@ -62,6 +138,9 @@ public class PartyFinderManager {
             configManager.setConfiguration("mennica-radio","partyFinderTestToken",testToken);
         }
         running = true;
+        eventBus.register(this);
+        if(yesIcon<0)yesIcon=chatIcons.registerChatIcon(icon(true));
+        if(noIcon<0)noIcon=chatIcons.registerChatIcon(icon(false));
         buttons = new net.runelite.client.ui.overlay.Overlay() {
             { setPosition(net.runelite.client.ui.overlay.OverlayPosition.DYNAMIC); setLayer(net.runelite.client.ui.overlay.OverlayLayer.ABOVE_WIDGETS); }
             @Override public Dimension render(Graphics2D g) {
@@ -73,42 +152,16 @@ public class PartyFinderManager {
                     net.runelite.api.widgets.Widget[] children=scroll.getDynamicChildren();
                     if(children==null) return null;
                     Rectangle clip=scroll.getBounds();
-                    for(net.runelite.api.widgets.Widget w:children) {
-                        if(w==null || w.isHidden() || w.getText()==null) continue;
-                        String raw=net.runelite.client.util.Text.removeTags(w.getText());
-                        String id=active.get(raw);
-                        String matched=raw;
-                        if(id==null) {
-                            for(Map.Entry<String,String> entry:active.entrySet()) {
-                                if(raw.endsWith(entry.getKey()) && raw.substring(0,raw.length()-entry.getKey().length()).contains("]")) {
-                                    id=entry.getValue();matched=entry.getKey();break;
-                                }
-                            }
-                        }
-                        if(id==null || hidden.contains(id)) continue;
-                        Rectangle b=w.getBounds();
-                        int x=-1;
-                        int clan=raw.toLowerCase(java.util.Locale.ROOT).indexOf("[polska]");
-                        if(clan>=0 && clan<raw.length()-matched.length()) {
-                            x=b.x+g.getFontMetrics().stringWidth(raw.substring(0,clan));
-                        }
-                        if(x<0) for(net.runelite.api.widgets.Widget channel:children) {
-                            if(channel==null || channel.getText()==null || channel.isHidden()) continue;
-                            String label=net.runelite.client.util.Text.removeTags(channel.getText()).trim();
-                            Rectangle cb=channel.getBounds();
-                            int pos=label.toLowerCase(java.util.Locale.ROOT).indexOf("[polska]");
-                            if(pos>=0 && Math.abs(cb.y-b.y)<=5 && cb.x<=b.x && channel!=w) {
-                                int candidate=cb.x+g.getFontMetrics().stringWidth(label.substring(0,pos));
-                                if(candidate+35<=b.x+2){x=candidate;break;}
-                            }
-                        }
-                        if(x>=0) drawButtons(g,clip,x,b.y,id);
-                        if(config.partyFinderTestMode()) {
-                            int end=b.x+g.getFontMetrics().stringWidth(raw)+4;
-                            int y=b.y;
-                            if(end+35>clip.x+clip.width) {end=clip.x+clip.width-36;y=b.y+Math.max(0,b.height-15);}
-                            drawButtons(g,clip,end,y,id);
-                        }
+                    int yes=chatIcons.chatIconIndex(yesIcon),no=chatIcons.chatIconIndex(noIcon);
+                    if(yes<0||no<0)return null;
+                    for(int i=0;i+3<children.length;i+=4){
+                        net.runelite.api.widgets.Widget msg=children[i+1];
+                        if(msg==null||msg.isHidden())continue;
+                        TrackedLine line=tracked(msg.getText());
+                        if(!actionable(line))continue;
+                        iconHits(children[i+2],clip,line,yes,no);
+                        iconHits(children[i],clip,line,yes,no);
+                        if(config.partyFinderTestMode())iconHits(msg,clip,line,yes,no);
                     }
                 }
                 return null;
@@ -154,22 +207,15 @@ public class PartyFinderManager {
         });
         executor.scheduleWithFixedDelay(() -> submit("list","","",0),2,5,TimeUnit.SECONDS);
     }
-    private void drawButtons(Graphics2D g,Rectangle clip,int x,int y,String id) {
-        Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
-        if(!clip.contains(yes)||!clip.contains(no)) return;
-        g.setColor(new Color(20,25,20));g.fill(yes);g.fill(no);
-        g.setColor(Color.GREEN);g.drawLine(x+3,y+7,x+7,y+11);g.drawLine(x+7,y+11,x+13,y+3);
-        g.setColor(Color.RED);g.drawLine(x+21,y+3,x+31,y+12);g.drawLine(x+31,y+3,x+21,y+12);
-        hitboxes.put(yes,"join:"+id);hitboxes.put(no,"hide:"+id);
-    }
     public void stop() {
         running=false;
+        eventBus.unregister(this);
         if(buttons!=null) overlays.remove(buttons);
         if(mouse!=null) mouseManager.unregisterMouseListener(mouse);
         synchronized(hitboxes){hitboxes.clear();}
         if(executor!=null) executor.shutdownNow();
         SwingUtilities.invokeLater(() -> { if(navigation!=null) toolbar.removeNavigation(navigation); });
-        clientThread.invoke(() -> {hidden.clear(); reminders.clear(); messages.clear(); previous.clear(); active.clear();});
+        clientThread.invoke(() -> {hidden.clear(); reminders.clear(); messages.clear(); previous.clear(); active.clear(); tracked.clear(); client.refreshChat();});
     }
     private void submit(String action,String id,String activity,int capacity) {
         if(!running || !config.partyFinderEnabled()) return;
@@ -230,10 +276,8 @@ public class PartyFinderManager {
                 if(!hidden.contains(testId)) {
                     MessageNode old=testMessages.get(id);
                     if(old==null || now-reminders.getOrDefault(testId,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
-                        testMessages.put(id,client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",testText,""));
+                        testMessages.put(id,addTracked(testId,testText));
                         testPrevious.put(id,testText);reminders.put(testId,now);
-                    } else if(Objects.equals(old.getValue(),testPrevious.get(id))) {
-                        old.setValue(testText);old.setRuneLiteFormatMessage(null);testPrevious.put(id,testText);client.refreshChat();
                     }
                 }
             }
@@ -243,13 +287,21 @@ public class PartyFinderManager {
             if(member||full) {if(!text.equals(previous.get(id))) {client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");previous.put(id,text);} continue;}
             if(!p.get("joined").getAsBoolean()) active.put(text,id);
             if(!text.equals(previous.get(id)) || now-reminders.getOrDefault(id,0L)>=Math.max(5,config.partyFinderReminderSeconds())*1000L) {
-                messages.put(id,client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"")); reminders.put(id,now); previous.put(id,text);
+                messages.put(id,addTracked(id,text)); reminders.put(id,now); previous.put(id,text);
             } else if(!text.equals(previous.get(id)) && messages.containsKey(id)) {
                 MessageNode node=messages.get(id);
                 if(previous.get(id).equals(node.getValue())) {node.setValue(text);node.setRuneLiteFormatMessage(null);client.refreshChat();}
                 previous.put(id,text);
             }
         }
+        boolean changed=false;
+        for(TrackedLine entry:tracked.values()) {
+            if(!entry.node.getValue().equals(entry.marker+entry.text))continue;
+            String updated=null;
+            for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();String id=p.get("id").getAsString();if(entry.id.equals(id)||entry.id.equals("test:"+id)){updated=line(p)+(entry.id.startsWith("test:")?" ":"");break;}}
+            if(updated!=null&&!updated.equals(entry.text)){entry.text=updated;entry.node.setValue(entry.marker+updated);entry.node.setRuneLiteFormatMessage(null);changed=true;}
+        }
+        if(changed)client.refreshChat();
         Set<String> ids=new HashSet<>(); for(JsonElement e:parties) {String id=e.getAsJsonObject().get("id").getAsString();ids.add(id);ids.add("test:"+id);} reminders.keySet().retainAll(ids); messages.keySet().retainAll(ids); previous.keySet().retainAll(ids); hidden.retainAll(ids);
     }
     public void addMenu(String text) {
@@ -257,7 +309,7 @@ public class PartyFinderManager {
         client.createMenuEntry(-1).setOption("Dolacz do ekipy").setType(MenuAction.RUNELITE).onClick(e -> submit("join",id,"",0));
         client.createMenuEntry(-1).setOption("Ukryj ogloszenie").setType(MenuAction.RUNELITE).onClick(e -> hide(id));
     }
-    private void hide(String id) {clientThread.invoke(() -> {hidden.add(id); MessageNode n=id.startsWith("test:")?testMessages.remove(id.substring(5)):messages.remove(id); if(n!=null && Objects.equals(n.getValue(),id.startsWith("test:")?testPrevious.get(id.substring(5)):previous.get(id))) {n.setValue("");n.setRuneLiteFormatMessage(null);client.refreshChat();}});}
+    private void hide(String id){clientThread.invoke(()->{hidden.add(id);for(TrackedLine line:tracked.values())if(line.id.equals(id)&&Objects.equals(line.node.getValue(),line.marker+line.text)){line.node.setValue("");line.node.setRuneLiteFormatMessage(null);}client.refreshChat();});}
     private void render(JsonArray parties) {
         if(list==null) return;
         String snapshot=parties.toString().replaceAll("\\\"expires\\\":\\d+","");
