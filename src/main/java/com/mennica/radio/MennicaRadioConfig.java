@@ -234,6 +234,20 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(keyName="partyFinderTestMode",name="Tryb testowy Party Finder",description="Creates a real test participant using an independent session.",section=partyFinderSettings,position=2)
     default boolean partyFinderTestMode(){return false;}
 
+    @ConfigSection(name="Clan Chat – filtrowanie",description="Lokalne filtrowanie wiadomości klanowych po nicku.",position=4)
+    String clanChatFilterSettings="clanChatFilterSettings";
+
+    @ConfigItem(keyName="clanNickFilterEnabled",name="Włącz filtrowanie po nicku",description="Dodaje opcję Filtruj do menu graczy na czacie klanowym.",section=clanChatFilterSettings,position=0)
+    default boolean clanNickFilterEnabled(){return true;}
+    @ConfigItem(keyName="clanNickFilterRemember",name="Zapamiętaj filtr po logoucie",description="Zachowuje wybrane nicki w profilu RuneLite pomiędzy sesjami.",section=clanChatFilterSettings,position=1)
+    default boolean clanNickFilterRemember(){return false;}
+    @ConfigItem(keyName="clanNickFilterOwn",name="Pokazuj własne wiadomości",description="Pokazuje własne wiadomości również podczas aktywnego filtra.",section=clanChatFilterSettings,position=2)
+    default boolean clanNickFilterOwn(){return true;}
+    @ConfigItem(keyName="clanNickFilterSystem",name="Pokazuj wiadomości systemowe",description="Pokazuje komunikaty systemowe klanu podczas aktywnego filtra.",section=clanChatFilterSettings,position=3)
+    default boolean clanNickFilterSystem(){return false;}
+    @ConfigItem(keyName="clanNickFilterRoster",name="Filtrowanie z listy klanowiczów",description="Pozwala dodawać i usuwać nicki przez PPM na liście członków klanu.",section=clanChatFilterSettings,position=4)
+    default boolean clanNickFilterRoster(){return true;}
+
     @ConfigSection(name="Tablica ogloszen",description="Ustawienia tablicy wydarzen klanowych",position=90)
     String announcementBoardSettings="announcementBoardSettings";
     @ConfigItem(keyName="announcementBoardEnabled",name="Wlacz tablice ogloszen",description="Wlacz tablice ogloszen",section=announcementBoardSettings,position=0)
