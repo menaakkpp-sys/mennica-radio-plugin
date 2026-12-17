@@ -166,7 +166,7 @@ final class BossWeekManager
                     }
                     payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
                 }
-                catch (IOException | RuntimeException exception)
+                catch (RuntimeException exception)
                 {
                     log.debug("Could not parse boss week status", exception);
                     finish(kill);
