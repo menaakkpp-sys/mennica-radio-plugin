@@ -2,7 +2,7 @@ name: Build and publish Radio Mennica
 
 on:
   push:
-    branches: [main, party-finder, plugin-hub-ready, plugin-hub-full]
+    branches: [main, party-finder, plugin-hub-ready, plugin-hub-full, test/plugin-hub-full-diagnostics]
   pull_request:
 
 jobs:
