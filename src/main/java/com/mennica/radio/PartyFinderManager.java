@@ -118,7 +118,8 @@ public class PartyFinderManager {
     private ScheduledExecutorService executor;
     private NavigationButton navigation;
     private PluginPanel panel;
-    private JPanel list;
+    private JPanel list,creationForm;
+    private JsonArray lastParties=new JsonArray();
     private JTextArea status;
     private JLabel summary;
     private JScrollPane partyScroll;
@@ -135,7 +136,7 @@ public class PartyFinderManager {
     private final Map<String,MessageNode> testMessages=new HashMap<>();
     private final Map<String,String> testPrevious=new HashMap<>();
     private volatile boolean running;
-    private final Set<String> hidden = new HashSet<>();
+    private final Set<String> hidden = ConcurrentHashMap.newKeySet();
     private final Map<String,Long> reminders = new HashMap<>();
     private final Map<String,MessageNode> messages = new HashMap<>();
     private final Map<String,String> previous = new HashMap<>();
@@ -154,6 +155,9 @@ public class PartyFinderManager {
             testToken=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
             configManager.setConfiguration("mennica-radio","partyFinderTestToken",testToken);
         }
+        hidden.clear();
+        String saved=configManager.getConfiguration("mennica-radio","partyFinderMutedIds");
+        if(saved!=null)try{for(JsonElement item:gson.fromJson(saved,JsonArray.class))if(item.isJsonPrimitive()&&item.getAsString().matches("(?:test:)?[a-zA-Z0-9-]{1,80}"))hidden.add(item.getAsString());}catch(RuntimeException ignored){}
         running = true;
         eventBus.register(this);
         if(yesIcon<0)yesIcon=chatIcons.registerChatIcon(icon(true));
@@ -220,7 +224,7 @@ public class PartyFinderManager {
             JLabel emblem=new JLabel(new PartySymbol(32,GOLD,false));masthead.add(emblem,BorderLayout.WEST);
             JPanel heading=vertical();heading.add(label("PARTY FINDER",21,GOLD,true));heading.add(label("MENNICA / NABOR",14,MUTED,true));masthead.add(heading,BorderLayout.CENTER);
             top.add(masthead);top.add(Box.createVerticalStrut(10));
-            JPanel form=vertical();form.setOpaque(true);form.setBackground(CARD_BG);form.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(2,0,0,0,GOLD),BorderFactory.createEmptyBorder(9,8,9,8)));
+            JPanel form=vertical();creationForm=form;form.setOpaque(true);form.setBackground(CARD_BG);form.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(2,0,0,0,GOLD),BorderFactory.createEmptyBorder(9,8,9,8)));
             form.add(label("NOWA DRUZYNA",17,GOLD,true));form.add(Box.createVerticalStrut(6));
             form.add(label("Aktywnosc / boss / raid",15,MUTED,false));
             JTextField activity=new JTextField();activity.setFont(FontManager.getRunescapeFont().deriveFont(17f));activity.setPreferredSize(new Dimension(0,32));activity.setToolTipText("Np. Nex, ToB, wycieczka klanowa");form.add(activity);form.add(Box.createVerticalStrut(6));
@@ -233,6 +237,7 @@ public class PartyFinderManager {
             content.add(top);content.add(Box.createVerticalStrut(8));
             list=vertical();content.add(list);
             partyScroll=new JScrollPane(content);partyScroll.setBorder(BorderFactory.createEmptyBorder());partyScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);partyScroll.getVerticalScrollBar().setUnitIncrement(20);partyScroll.getVerticalScrollBar().setPreferredSize(new Dimension(11,0));partyScroll.getViewport().setBackground(PANEL_BG);partyScroll.setBackground(PANEL_BG);panel.add(partyScroll,BorderLayout.CENTER);rendered="";
+        if(lastParties.size()>0)render(lastParties);
         return panel;
     }
     public void stop() {
@@ -254,6 +259,7 @@ public class PartyFinderManager {
                     wasLoggedIn=false;
                     if(lastName!=null && executor!=null && !executor.isShutdown()) executor.execute(() -> request("cancel","","",0,lastName));
                     active.clear(); actionableIds.clear(); tracked.clear();
+                    SwingUtilities.invokeLater(()->render(new JsonArray()));
                 }
                 return;
             }
@@ -354,6 +360,7 @@ public class PartyFinderManager {
             ApiResult result=call(action,id,activity,capacity,name,token);
             if(!result.ok()){showStatus("Blad API: "+result.code);return;}
             JsonArray parties=result.parties();if(parties==null)return;
+            try{
             reconcileTests(parties);
             if(!config.partyFinderTestMode()){
                 syncedTestParty="";
@@ -364,6 +371,7 @@ public class PartyFinderManager {
                 }
                 if(removed){ApiResult refreshed=call("list","","",0,name,token);if(refreshed.ok()&&refreshed.parties()!=null)parties=refreshed.parties();}
             }
+            }catch(Exception e){showStatus("Blad synchronizacji postaci testowych");}
             publish(parties);
         }catch(Exception e){showStatus("Brak polaczenia z Party Finder");}
     }
@@ -420,7 +428,7 @@ public class PartyFinderManager {
             previous.put(id,text);
         }
         reminders.keySet().retainAll(ids);messages.keySet().retainAll(ids);previous.keySet().retainAll(ids);
-        testMessages.keySet().retainAll(ids);hidden.retainAll(ids);
+        testMessages.keySet().retainAll(ids);if(hidden.retainAll(ids))saveMuted();
         if(changed)client.refreshChat();
     }
     @net.runelite.client.eventbus.Subscribe
@@ -432,9 +440,27 @@ public class PartyFinderManager {
     public void addMenu(String text) {
         String id=active.get(text); if(id==null || hidden.contains(id)) return;
         client.createMenuEntry(-1).setOption("Dolacz do ekipy").setType(MenuAction.RUNELITE).onClick(e -> submit("join",id,"",0));
-        client.createMenuEntry(-1).setOption("Ukryj ogloszenie").setType(MenuAction.RUNELITE).onClick(e -> hide(id));
+        client.createMenuEntry(-1).setOption("Wycisz przypomnienia").setType(MenuAction.RUNELITE).onClick(e -> hide(id));
     }
-    private void hide(String id){clientThread.invoke(()->{hidden.add(id);for(TrackedLine line:tracked.values())if(line.id.equals(id)&&Objects.equals(line.node.getValue(),line.marker+line.text)){line.node.setValue("");line.node.setRuneLiteFormatMessage(null);}client.refreshChat();});}
+    boolean isMuted(String id){return hidden.contains(id);}
+    // Mute the recruitment, not the MessageNode. Rebuilding chat restores its normal clan prefix.
+    void muteRecruitment(String id){
+        hidden.add(id);
+        actionableIds.remove(id);
+        active.values().removeIf(id::equals);
+    }
+    private void saveMuted(){
+        configManager.setConfiguration("mennica-radio","partyFinderMutedIds",gson.toJson(new TreeSet<>(hidden)));
+    }
+    private void hide(String id){
+        clientThread.invoke(()->{
+            muteRecruitment(id);
+            saveMuted();
+            synchronized(hitboxes){hitboxes.values().removeIf(action->action.equals("join:"+id)||action.equals("hide:"+id));}
+            client.refreshChat();
+            SwingUtilities.invokeLater(()->{if(running)render(lastParties);});
+        });
+    }
     private static final Color PANEL_BG=new Color(30,30,30),CARD_BG=new Color(40,40,40),INSET=new Color(31,31,31);
     private static final Color GOLD=new Color(240,185,78),MUTED=new Color(165,165,165),GREEN=new Color(64,123,76),RED=new Color(136,62,54),WHITE=new Color(236,234,228);
     private JPanel vertical(){return new PartyPanelLayout.Stack();}
@@ -496,32 +522,38 @@ public class PartyFinderManager {
             if(used>0){test.add(Box.createVerticalStrut(4));JButton remove=actionButton("- Usun jednego",RED,32);remove.addActionListener(e->submit("testLeave",id,"",0));test.add(remove);test.add(Box.createVerticalStrut(4));JButton reset=actionButton("Resetuj testowych",RED,25);reset.addActionListener(e->submit("testReset",id,"",0));test.add(reset);}
             card.add(test);
         }
-        if(!owned&&!joined){card.add(Box.createVerticalStrut(5));JButton hide=actionButton("Ukryj przypomnienia",new Color(68,68,68),32);hide.addActionListener(e->hide(id));card.add(hide);}
+        if(!owned&&!joined){
+            card.add(Box.createVerticalStrut(5));
+            if(isMuted(id))card.add(wrapped("Powiadomienia wyciszone",14,MUTED,false));
+            else {JButton hide=actionButton("Wycisz przypomnienia",new Color(68,68,68),32);hide.addActionListener(e->hide(id));card.add(hide);}
+        }
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
         // Keep individual cards naturally sized in the scrolling RuneLite sidebar.
         return card;
     }
-    private void render(JsonArray parties){
+    void render(JsonArray parties){
+        lastParties=parties;
         if(list==null)return;
         long now=System.currentTimeMillis();
         if(status!=null)status.setText(now<noticeUntil?requestNotice:"Polaczono z miednica.site");
         JsonArray stable=parties.deepCopy();
         for(JsonElement e:stable)e.getAsJsonObject().remove("expires");
-        String snapshot=stable.toString()+new TreeMap<>(testParties)+config.partyFinderTestMode();
+        String snapshot=stable.toString()+new TreeMap<>(testParties)+config.partyFinderTestMode()+new TreeSet<>(hidden);
         if(snapshot.equals(rendered))return;
         rendered=snapshot;
         int scroll=partyScroll==null?0:partyScroll.getVerticalScrollBar().getValue();
         java.util.List<JsonObject> mine=new ArrayList<>(),available=new ArrayList<>();
         for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(p.get("owned").getAsBoolean()||p.get("joined").getAsBoolean())mine.add(p);else available.add(p);}
         available.sort(Comparator.comparing(p->p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt()));
+        if(creationForm!=null)creationForm.setVisible(mine.isEmpty());
         if(summary!=null)summary.setText("AKTYWNE DRUZYNY: "+parties.size());
         list.removeAll();section("MOJA DRUZYNA",mine.size());
         if(mine.isEmpty())empty("Nie nalezysz do zadnej druzyny.");
         for(JsonObject p:mine){list.add(card(p));list.add(Box.createVerticalStrut(8));}
-        section("DOSTEPNE DRUZYNY",available.size());
+        section("INNE DRUZYNY",available.size());
         if(available.isEmpty())empty("Brak aktywnych rekrutacji.");
         for(JsonObject p:available){list.add(card(p));list.add(Box.createVerticalStrut(8));}
-        list.revalidate();list.repaint();if(partyScroll!=null)SwingUtilities.invokeLater(()->partyScroll.getVerticalScrollBar().setValue(scroll));
+        list.revalidate();list.repaint();if(partyScroll!=null){partyScroll.getViewport().getView().revalidate();partyScroll.revalidate();partyScroll.repaint();SwingUtilities.invokeLater(()->partyScroll.getVerticalScrollBar().setValue(scroll));}
     }
     private static final class PartySlots extends JComponent{
         private final int count,capacity,columns,rows;private final Color accent;
