@@ -117,6 +117,7 @@ public class PartyFinderManager {
         }
     }
     private ScheduledExecutorService executor;
+    private ScheduledFuture<?> pollTask;
     private NavigationButton navigation;
     private PluginPanel panel;
     private JPanel list,creationForm;
@@ -130,9 +131,8 @@ public class PartyFinderManager {
         byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
-    private volatile int world;
+    private volatile boolean ownsRecruitment;
     private volatile boolean wasLoggedIn;
-    private volatile String lastName;
     private String rendered="";
     private volatile String requestNotice="";
     private volatile long noticeUntil;
@@ -146,6 +146,7 @@ public class PartyFinderManager {
 
     public void start() {
         inParty=false;
+        ownsRecruitment=false;
         hidden.clear();
         String saved=configManager.getConfiguration("mennica-radio","partyFinderMutedIds");
         if(saved!=null)try{for(JsonElement item:gson.fromJson(saved,JsonArray.class))if(item.isJsonPrimitive()&&item.getAsString().matches("[a-zA-Z0-9-]{1,80}"))hidden.add(item.getAsString());}catch(RuntimeException ignored){}
@@ -203,7 +204,7 @@ public class PartyFinderManager {
             navigation = NavigationButton.builder().tooltip("Party Finder").icon(icon).panel(panel).build();
             toolbar.addNavigation(navigation);
         });
-        executor.scheduleWithFixedDelay(() -> submit("list","","",0),2,5,TimeUnit.SECONDS);
+        pollTask=executor.scheduleWithFixedDelay(() -> submit("list","","",0),2,5,TimeUnit.SECONDS);
     }
     PluginPanel buildSidebar(){
             panel=new PluginPanel(false){};
@@ -221,7 +222,8 @@ public class PartyFinderManager {
             JTextField activity=new JTextField();activity.setFont(FontManager.getRunescapeFont().deriveFont(17f));activity.setPreferredSize(new Dimension(0,32));activity.setToolTipText("Np. Nex, ToB, wycieczka klanowa");form.add(activity);form.add(Box.createVerticalStrut(6));
             JPanel capRow=new PartyPanelLayout.Row(6);capRow.add(label("Liczba miejsc",15,MUTED,false),BorderLayout.CENTER);
             JSpinner capacity=new JSpinner(new SpinnerNumberModel(5,2,100,1));capacity.setFont(FontManager.getRunescapeFont().deriveFont(17f));capacity.setPreferredSize(new Dimension(57,32));capRow.add(capacity,BorderLayout.EAST);form.add(capRow);form.add(Box.createVerticalStrut(8));
-            JButton create=actionButton("+ Rozpocznij nabor",GREEN,38);create.addActionListener(e->submit("create","",activity.getText(),(Integer)capacity.getValue()));form.add(create);
+            JButton create=actionButton("+ Rozpocznij nabor",GREEN,38);
+            create.addActionListener(e->submit("create","",activity.getText(),(Integer)capacity.getValue()));form.add(create);
             top.add(form);top.add(Box.createVerticalStrut(7));
             summary=label("OCZEKIWANIE NA DANE",15,GOLD,true);top.add(summary);
             status=wrapped("Wlacz Party Finder w ustawieniach",14,MUTED,false);top.add(status);
@@ -233,6 +235,8 @@ public class PartyFinderManager {
     }
     public void stop() {
         running=false;
+        if(pollTask!=null)pollTask.cancel(false);
+        MennicaNetwork.cancelCalls(http,this);
         eventBus.unregister(this);
         if(buttons!=null) overlays.remove(buttons);
         if(mouse!=null) mouseManager.unregisterMouseListener(mouse);
@@ -242,25 +246,29 @@ public class PartyFinderManager {
         clientThread.invoke(() -> {clearNotifications();hidden.clear();inParty=false;});
     }
     private void submit(String action,String id,String activity,int capacity) {
+
         if(!running || !config.partyFinderEnabled()) return;
         clientThread.invoke(() -> {
             if(!running) return;
             if(client.getGameState()!=GameState.LOGGED_IN || client.getLocalPlayer()==null) {
                 if(wasLoggedIn && client.getGameState()!=GameState.HOPPING && client.getGameState()!=GameState.LOADING) {
                     wasLoggedIn=false;
-                    if(lastName!=null && executor!=null && !executor.isShutdown()) {
-                        final String departingName=lastName;
-                        executor.execute(()->leaveSession(departingName));
-                    }
+                    if(executor!=null && !executor.isShutdown()) executor.execute(this::leaveSession);
                     clearNotifications();inParty=false;
                     SwingUtilities.invokeLater(()->render(new JsonArray()));
                 }
                 return;
             }
-            wasLoggedIn=true;world=client.getWorld();
-            String name=client.getLocalPlayer().getName();lastName=name;
+            wasLoggedIn=true;
+            String name=("create".equals(action)||"join".equals(action))?client.getLocalPlayer().getName():"";
             if(name==null || executor==null || executor.isShutdown()) return;
-            executor.execute(() -> request(action,id,activity,capacity,name));
+            int world=0;
+            if ("create".equals(action) || ("list".equals(action) && ownsRecruitment)) {
+                java.util.EnumSet<net.runelite.api.WorldType> types=client.getWorldType();
+                if (!net.runelite.api.WorldType.isPvpWorld(types) && !types.contains(net.runelite.api.WorldType.HIGH_RISK) && !types.contains(net.runelite.api.WorldType.BOUNTY) && !types.contains(net.runelite.api.WorldType.PVP_ARENA) && !types.contains(net.runelite.api.WorldType.SEASONAL)) world=client.getWorld();
+            }
+            final int selectedWorld=world;
+            executor.execute(() -> request(action,id,activity,capacity,name,selectedWorld));
         });
     }
     private static final class ApiResult {
@@ -269,33 +277,39 @@ public class PartyFinderManager {
         boolean ok(){return code>=200&&code<300;}
         JsonArray parties(){return body==null?null:body.getAsJsonArray("parties");}
     }
-    private ApiResult call(String action,String id,String activity,int capacity,String name,String session) throws java.io.IOException {
+    private ApiResult call(String action,String id,String activity,int capacity,String name,String session,int selectedWorld) throws java.io.IOException {
         JsonObject body=new JsonObject();body.addProperty("token",session);body.addProperty("action",action);
-        body.addProperty("world",world);body.addProperty("id",id);body.addProperty("activity",activity);body.addProperty("capacity",capacity);body.addProperty("name",name);
-        Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
-        try(Response response=http.newCall(req).execute()){
+        if (("create".equals(action) || ("list".equals(action) && ownsRecruitment)) && selectedWorld>=301) body.addProperty("world",selectedWorld);
+        if ("create".equals(action) || "join".equals(action)) body.addProperty("name",name);
+        if ("create".equals(action)) { body.addProperty("activity",activity); body.addProperty("capacity",capacity); }
+        if (!id.isEmpty()) body.addProperty("id",id);
+        Request req=MennicaNetwork.request(this).url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
+        try(Response response=MennicaNetwork.client(http).newCall(req).execute()){
             JsonObject json=response.body()==null?null:gson.fromJson(response.body().string(),JsonObject.class);
             return new ApiResult(response.code(),json);
         }
     }
-    private void leaveSession(String name){
+    private void leaveSession(){
         try{
-            ApiResult result=call("cancel","","",0,name,token);
+            ApiResult result=call("cancel","","",0,"",token,0);
             if(!result.ok()||result.parties()==null)return;
             for(JsonElement e:result.parties()){
                 JsonObject party=e.getAsJsonObject();
                 if(party.get("joined").getAsBoolean()&&!party.get("owned").getAsBoolean())
-                    call("leave",party.get("id").getAsString(),"",0,name,token);
+                    call("leave",party.get("id").getAsString(),"",0,"",token,0);
             }
         }catch(Exception ignored){/* A leader's abandoned party expires on the server. */}
+        finally { ownsRecruitment = false; }
     }
-    private void request(String action,String id,String activity,int capacity,String name) {
+    private void request(String action,String id,String activity,int capacity,String name,int selectedWorld) {
         if(!running||!config.partyFinderEnabled())return;
         try{
             if(inParty&&("join".equals(action)||"create".equals(action))){showStatus("Najpierw opusc obecna druzyne");return;}
-            ApiResult result=call(action,id,activity,capacity,name,token);
+            ApiResult result=call(action,id,activity,capacity,name,token,selectedWorld);
             if(!result.ok()){showStatus(result.code==409?"Druzyna pelna lub nalezysz juz do druzyny":"Blad API: "+result.code);return;}
             JsonArray parties=result.parties();if(parties==null)return;
+            ownsRecruitment=false;
+            for (JsonElement element : parties) if (element.getAsJsonObject().get("owned").getAsBoolean()) { ownsRecruitment=true; break; }
             publish(parties);
         }catch(Exception e){showStatus("Brak polaczenia z Party Finder");}
     }
@@ -306,14 +320,18 @@ public class PartyFinderManager {
     private void publish(JsonArray parties){
         inParty=hasParty(parties);
         clientThread.invoke(()->{if(running&&config.partyFinderEnabled())announce(parties);});
-        SwingUtilities.invokeLater(()->{if(running)render(parties);});
+        SwingUtilities.invokeLater(()->{if(running&&config.partyFinderEnabled())render(parties);});
     }
     private void showStatus(String s){
         requestNotice=s;noticeUntil=System.currentTimeMillis()+8000;
         SwingUtilities.invokeLater(()->{if(status!=null)status.setText(s);});
     }
+    private static String plainChatText(String text,int limit) {
+        String safe=text.replace("<","").replace(">","").replaceAll("[\\p{Cntrl}]"," ").trim();
+        return safe.substring(0,Math.min(limit,safe.length()));
+    }
     private String line(JsonObject p) {
-        return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
+        return plainChatText(p.get("organizer").getAsString(),12)+" organizuje ekipe na "+plainChatText(p.get("activity").getAsString(),60)+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
     }
     private void announce(JsonArray parties) {
         if(client.getGameState()!=GameState.LOGGED_IN)return;
@@ -365,6 +383,12 @@ public class PartyFinderManager {
         if(!event.getKey().equals("partyFinderEnabled")&&!event.getKey().equals("partyFinderNotifications"))return;
         clientThread.invoke(()->{
             if(!config.partyFinderEnabled()||!config.partyFinderNotifications())clearNotifications();
+            if(!config.partyFinderEnabled()) {
+                MennicaNetwork.cancelCalls(http,this);
+                if(executor!=null&&!executor.isShutdown()&&wasLoggedIn)executor.execute(this::leaveSession);
+                wasLoggedIn=false;inParty=false;ownsRecruitment=false;
+                SwingUtilities.invokeLater(()->render(new JsonArray()));
+            }
             else submit("list","","",0);
         });
     }

@@ -1,33 +1,15 @@
 # Radio Mennica
 
-Radio Mennica is a RuneLite plugin created for the Mennica clan. However, everyone is welcome to use it and enjoy listening to music together.
+Radio and clan tools created for the Mennica clan. Anyone can use the radio and local tools. Audio playback is on https://miednica.site, not inside RuneLite.
 
-The plugin has been tested in-game, and all implemented features have been confirmed to work.
+Features: radio titles, live progress and SKIP voting; website pairing with automatic character nickname and unpairing by unchecking the same setting; voluntary Party Finder with organizer world (hidden in PvP worlds), local chat recruitment controls; local Clan Chat filtering; announcement board with clan events and coffer; optional reporting of system drop, raid, pet and collection log achievements for the configured clan; manual Share screenshot for one's own achievements.
 
-## Features
+## Configuration
 
-- Display the currently playing track in the RuneLite overlay.
-- Show live playback progress by filling the track title with the selected color.
-- Customize the overlay font size, font family, and progress color.
-- Vote to skip the current track using the SKIP control.
-- Receive radio, listener, and Discord announcements in RuneLite chat.
-- Pair RuneLite with an active Radio Mennica browser session.
-- Open the Radio Mennica website from the plugin's chat context menu.
+Enable the plugin and set the radio URL to https://miednica.site. Log into the game, check Connect to Mennica website, turn on the website radio and confirm pairing. The checkbox remains checked after successful pairing. Uncheck to revoke the token and release the website nickname. Existing pairing tokens that predate this checkbox consent are revoked; pair again once. New pairings persist across restarts. If offline, revocations retry when the plugin runs again.
 
-The plugin does not play audio inside RuneLite. Audio playback takes place on the Radio Mennica website.
+For clan achievement reporting, explicitly enable Wysylaj osiagniecia klanu and set the exact in-game clan name (default Polska; confirm or change if needed). The feature ignores ordinary chat and other clans. Share is separately opt-in and requires a manual click for each own achievement. Party Finder and announcement board are optional.
 
-## Website connection
+The diagnostic generator remains in the developer branch, not in this release candidate. No automatic game input, world hopping, combat, outgoing game chat or game packet manipulation.
 
-The **MENNICA website URL** setting is empty by default. On a fresh installation, no website address is pre-filled in the RuneLite plugin settings. To connect, enter the radio service's HTTPS address in the setting, then use **Connect to Mennica website** to pair RuneLite with the active radio session in your browser.
-
-An active website session is required for SKIP votes to count. The website can remain open in a background browser tab. A single browser or browser profile is counted as one listener.
-
-## External communication and privacy
-
-The plugin communicates with the configured radio service over HTTPS to retrieve the current track, playback progress, listener events, and announcements, and to support browser pairing and SKIP voting.
-
-As with any HTTPS connection, the website server receives the connecting user's IP address. The plugin does not send RuneScape account credentials or the player's chat messages.
-
-## License
-
-This project is licensed under the BSD 2-Clause License.
+See [PRIVACY.md](PRIVACY.md) and [PLUGIN_HUB_REVIEW.md](PLUGIN_HUB_REVIEW.md). BSD 2-Clause; see THIRD_PARTY_NOTICES.md.

@@ -7,7 +7,6 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
-import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
@@ -68,6 +67,7 @@ final class ClanAchievementManager
     @Inject private ImageCapture imageCapture;
 
     private final Deque<PendingDrop> pendingDrops = new ArrayDeque<>();
+    private volatile boolean running;
     private DropShareOverlay overlay;
     private MouseAdapter mouseListener;
 
@@ -78,6 +78,7 @@ final class ClanAchievementManager
 
     void startUp()
     {
+        running = true;
         overlay = new DropShareOverlay();
         overlayManager.add(overlay);
         mouseListener = new MouseAdapter()
@@ -126,6 +127,8 @@ final class ClanAchievementManager
 
     void shutDown()
     {
+        running = false;
+        MennicaNetwork.cancelCalls(httpClient, this);
         if (overlay != null)
         {
             overlayManager.remove(overlay);
@@ -142,12 +145,23 @@ final class ClanAchievementManager
         }
     }
 
+    void onPrivacySettingsChanged()
+    {
+        if (!config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled())
+        {
+            synchronized (pendingDrops) { pendingDrops.clear(); }
+            MennicaNetwork.cancelCalls(httpClient, this);
+        }
+    }
+
     void onChatMessage(ChatMessage event)
     {
-        if (event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
+        if (!running || !config.clanAchievementsEnabled() || event == null || event.getType() != ChatMessageType.CLAN_MESSAGE)
         {
             return;
         }
+        if (!config.connectToWebsite() || normalizeName(config.achievementClanName()).isEmpty() || client.getClanChannel() == null
+            || !normalizeName(config.achievementClanName()).equals(normalizeName(client.getClanChannel().getName()))) return;
         String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
         if (token == null || token.isEmpty())
         {
@@ -257,6 +271,8 @@ final class ClanAchievementManager
 
         String localPlayerName = client.getLocalPlayer() == null
             ? "" : client.getLocalPlayer().getName();
+        if (localPlayerName == null || localPlayerName.isEmpty()) return;
+        final boolean ownAchievement = normalizeName(localPlayerName).equals(normalizeName(playerName));
         JsonObject body = new JsonObject();
         body.addProperty("token", token);
         body.addProperty("eventKey", sha256Hex(event.getTimestamp() + "|" + message));
@@ -276,12 +292,12 @@ final class ClanAchievementManager
         }
         final String shareItemName = itemName;
         final long shareValueGp = valueGp;
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(base + "/api/clan/achievements/events")
             .header("Accept", "application/json")
             .post(RequestBody.create(JSON, gson.toJson(body)))
             .build();
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -300,7 +316,8 @@ final class ClanAchievementManager
                         return;
                     }
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
-                    if (payload == null || !payload.has("canShare") || !payload.get("canShare").getAsBoolean()
+                    if (!ownAchievement || !running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled()
+                        || payload == null || !payload.has("canShare") || !payload.get("canShare").getAsBoolean()
                         || !payload.has("shareToken") || !payload.has("achievementId"))
                     {
                         return;
@@ -330,6 +347,7 @@ final class ClanAchievementManager
 
     void onScreenshotTaken(ScreenshotTaken event)
     {
+        if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled()) return;
         PendingDrop pending = peekPendingDrop();
         if (pending == null || !pending.screenshotInProgress || event == null || event.getPath() == null
             || !event.getPath().getName().startsWith("MennicaDrop-" + pending.achievementId))
@@ -358,12 +376,12 @@ final class ClanAchievementManager
                 pending.screenshotInProgress = false;
                 return;
             }
-            Request request = new Request.Builder()
+            Request request = MennicaNetwork.request(this)
                 .url(base + "/api/clan/drops/share")
                 .header("Accept", "application/json")
                 .post(RequestBody.create(JSON, gson.toJson(body)))
                 .build();
-            httpClient.newCall(request).enqueue(new Callback()
+            MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
             {
                 @Override
                 public void onFailure(Call call, IOException exception)
@@ -404,7 +422,7 @@ final class ClanAchievementManager
     private void captureNextDrop()
     {
         PendingDrop pending = peekPendingDrop();
-        if (pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled()
+        if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled()
             || pending.expiresAt <= System.currentTimeMillis())
         {
             return;
@@ -439,17 +457,17 @@ final class ClanAchievementManager
 
     private String getServerBase()
     {
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
-        return base.startsWith("https://") && base.length() <= 200 ? base : "";
+        return MennicaNetwork.serverBase(config.serverUrl());
+    }
+
+    private static String normalizeName(String name)
+    {
+        return (name == null ? "" : name).replace('_', ' ').replace('\u00a0', ' ').trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     private void notifyUser(String message)
     {
-        clientThread.invoke(() -> client.addChatMessage(ChatMessageType.CONSOLE, "", message, null));
+        clientThread.invoke(() -> { if (running) client.addChatMessage(ChatMessageType.CONSOLE, "", message, null); });
     }
 
     static String extractPetName(String message)
@@ -517,7 +535,7 @@ final class ClanAchievementManager
         public Dimension render(Graphics2D graphics)
         {
             PendingDrop pending = peekPendingDrop();
-            if (pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled())
+            if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled())
             {
                 shareButton = new Rectangle();
                 return null;
@@ -570,7 +588,7 @@ final class ClanAchievementManager
         private boolean isShareButtonAtCanvasPoint(java.awt.Point point)
         {
             PendingDrop pending = peekPendingDrop();
-            if (point == null || pending == null || pending.screenshotInProgress
+            if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || point == null || pending == null || pending.screenshotInProgress
                 || !config.dropShareButtonEnabled() || pending.expiresAt <= System.currentTimeMillis()
                 || shareButton.isEmpty())
             {

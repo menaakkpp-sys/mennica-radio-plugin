@@ -95,13 +95,7 @@ public interface MennicaRadioConfig extends Config
     enum TrackOverlayFontFamily { SansSerif, Serif, Monospaced, Dialog, RuneScape }
     enum TrackOverlayProgressColor
     {
-        Zolty, Zielony, Niebieski, Teczowy;
-
-        @Override
-        public String toString()
-        {
-            return this == Teczowy ? "Kolorowy" : name();
-        }
+        Zolty, Zielony, Niebieski, Kolorowy
     }
 
     @ConfigItem(keyName = "trackOverlaySkipEnabled", name = "Pokazuj przycisk skip",
@@ -129,28 +123,29 @@ public interface MennicaRadioConfig extends Config
     default TrackOverlayProgressColor trackOverlayProgressColor() { return TrackOverlayProgressColor.Zielony; }
 
     @ConfigItem(
-        keyName = "rareDropDiagnosticsEnabled",
-        hidden = true,
-        name = "Pokazuj diagnostyke dropow",
-        description = "Show the last 10 system Clan chat messages (CLAN_MESSAGE) for rare-drop parser diagnostics.",
+        keyName = "clanAchievementsEnabled",
+        name = "Wysylaj osiagniecia klanu",
+        description = "Publish selected Clan Chat system messages about drops, raid drops, pets and collection logs of members of the configured clan. No ordinary chat messages are sent.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name, clan members' selected system achievement messages, names, items, values, timestamps and pairing token. Achievements may be published on the website and Discord.",
         section = dropShareSettings,
         position = 0
     )
-    default boolean rareDropDiagnosticsEnabled()
-    {
-        return false;
-    }
+    default boolean clanAchievementsEnabled() { return false; }
+
+    @ConfigItem(keyName="achievementClanName",name="Nazwa klanu",description="Enter the exact in-game clan name whose system achievements you want to report. Empty means no reporting.",section=dropShareSettings,position=3)
+    default String achievementClanName(){return "Polska";}
 
     @ConfigItem(
         keyName = "dropShareButtonEnabled",
         name = "Przycisk wyslij drop",
-        description = "Show the temporary Share button when you receive an eligible Clan drop.",
+        description = "Enable manual screenshot sharing for your own reported drop. The screenshot may be published on the website and Discord.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. Clicking Share uploads a screenshot, which may contain chat and other visible information.",
         section = dropShareSettings,
         position = 1
     )
     default boolean dropShareButtonEnabled()
     {
-        return true;
+        return false;
     }
 
     @Range(min = 10, max = 120)
@@ -169,7 +164,8 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(
         keyName = "connectToWebsite",
         name = "Connect to Mennica website",
-        description = "Click to pair RuneLite with the active radio session in your browser.",
+        description = "Check to pair RuneLite with the active radio session and automatically use your game nickname. Uncheck to revoke pairing and unlock the website nickname.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests.",
         section = radioSettings,
         position = 13
     )
@@ -178,10 +174,17 @@ public interface MennicaRadioConfig extends Config
         return false;
     }
 
+    @ConfigItem(keyName="skipPairingToken",name="Pairing token",description="Internal pairing secret",hidden=true,secret=true)
+    default String skipPairingToken(){return "";}
+    @ConfigItem(keyName="pendingPairSecret",name="Pending pairing token",description="Internal pending pairing secret",hidden=true,secret=true)
+    default String pendingPairSecret(){return "";}
+    @ConfigItem(keyName="revocationTokens",name="Pending revocations",description="Internal revocation secrets",hidden=true,secret=true)
+    default String revocationTokens(){return "";}
+
     @ConfigItem(
         keyName = "serverUrl",
         name = "MENNICA website URL",
-        description = "Base HTTPS URL of the MENNICA website, without a trailing slash.",
+        description = "Set https://miednica.site to enable radio communication. Other hosts are not supported.",
         section = radioSettings,
         position = 1
     )
@@ -227,7 +230,7 @@ public interface MennicaRadioConfig extends Config
     }
     @ConfigSection(name="Party Finder",description="Party Finder settings",position=3)
     String partyFinderSettings="partyFinderSettings";
-    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name, session token and party activity to miednica.site.",warning="This feature sends your IP address and character name to a third-party server.",section=partyFinderSettings,position=0)
+    @ConfigItem(keyName="partyFinderEnabled",name="Wlacz Party Finder",description="Sends your character name when creating/joining, the organizer world during voluntary recruitment (hidden in PvP worlds), session token and activity to miednica.site.",warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It also submits your character name, organizer world during recruitment, session token and party activity.",section=partyFinderSettings,position=0)
     default boolean partyFinderEnabled(){return false;}
     @ConfigItem(keyName="partyFinderNotifications",name="Pokazuj powiadomienia",description="Pokazuje lokalne wiadomosci rekrutacyjne Party Findera na Clan Chat.",section=partyFinderSettings,position=1)
     default boolean partyFinderNotifications(){return true;}
@@ -251,7 +254,7 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigSection(name="Tablica ogloszen",description="Ustawienia tablicy wydarzen klanowych",position=90)
     String announcementBoardSettings="announcementBoardSettings";
-    @ConfigItem(keyName="announcementBoardEnabled",name="Wlacz tablice ogloszen",description="Wlacz tablice ogloszen",section=announcementBoardSettings,position=0)
+    @ConfigItem(keyName="announcementBoardEnabled",name="Wlacz tablice ogloszen",description="Fetches public Mennica clan events and coffer balance from miednica.site.",warning="This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",section=announcementBoardSettings,position=0)
     default boolean announcementBoardEnabled(){return false;}
     @ConfigItem(keyName="announcementBoardOnceDaily",name="Pokazuj tylko raz dziennie",description="Domyslnie tablica otwiera sie przy kazdym logowaniu; wlacz, aby ograniczyc ja do jednego wyswietlenia dziennie",section=announcementBoardSettings,position=1)
     default boolean announcementBoardDaily(){return false;}

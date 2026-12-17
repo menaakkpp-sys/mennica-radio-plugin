@@ -17,6 +17,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.*;
+import net.runelite.client.util.LinkBrowser;
 import okhttp3.*;
 
 public class AnnouncementBoardManager {
@@ -42,6 +43,7 @@ public class AnnouncementBoardManager {
     @Inject private net.runelite.client.input.MouseManager mouseManager;
     @Inject private net.runelite.client.input.KeyManager keyManager;
     private ScheduledExecutorService executor;
+    private ScheduledFuture<?> pollTask;
     private Overlay overlay;
     private net.runelite.client.input.MouseAdapter mouse;
     private net.runelite.client.input.MouseWheelListener wheel;
@@ -99,7 +101,7 @@ public class AnnouncementBoardManager {
             public void keyTyped(KeyEvent e){}
         };
         mouseManager.registerMouseListener(mouse);mouseManager.registerMouseWheelListener(wheel);keyManager.registerKeyListener(keys);
-        executor.scheduleWithFixedDelay(()->clientThread.invoke(this::poll),2,5,TimeUnit.SECONDS);
+        pollTask=executor.scheduleWithFixedDelay(()->clientThread.invoke(this::poll),2,5,TimeUnit.SECONDS);
     }
     static boolean shouldAutoOpen(boolean handled,boolean onceDaily,String day,String lastDay){
         return !handled&&(!onceDaily||!day.equals(lastDay));
@@ -136,7 +138,7 @@ public class AnnouncementBoardManager {
     private void resetOpen(){open=false;requestedOpen=false;dailyPending=false;displayedFrame=false;skinWaitStarted=0;}
     private void close(){if(open){autoHandled=true;if(displayedFrame)settings.setConfiguration("mennica-radio","announcementBoardLastDay",today());}resetOpen();}
     private String fetchCoffer() throws Exception{
-        try(Response response=http.newCall(new Request.Builder().url("https://miednica.site/api/clan-coffer").build()).execute()){
+        try(Response response=MennicaNetwork.client(http).newCall(MennicaNetwork.request(this).url("https://miednica.site/api/clan-coffer").build()).execute()){
             if(!response.isSuccessful()||response.body()==null)throw new java.io.IOException("Coffer HTTP "+response.code());
             JsonObject data=gson.fromJson(response.body().string(),JsonObject.class);
             JsonElement value=data==null?null:data.get("value");
@@ -154,7 +156,7 @@ public class AnnouncementBoardManager {
             String fetchedCoffer=null;boolean cofferOk=false,calendarOk=false;
             java.util.List<JsonObject> result=new ArrayList<>();
             try{fetchedCoffer=fetchCoffer();cofferOk=true;}catch(Exception e){LOG.debug("[Announcement board] Coffer unavailable",e);}
-            try(Response response=http.newCall(new Request.Builder().url("https://miednica.site/api/discord/calendar").build()).execute()){
+            try(Response response=MennicaNetwork.client(http).newCall(MennicaNetwork.request(this).url("https://miednica.site/api/discord/calendar").build()).execute()){
                 if(!response.isSuccessful()||response.body()==null)throw new java.io.IOException("Calendar HTTP "+response.code());
                 JsonArray rows=gson.fromJson(response.body().string(),JsonObject.class).getAsJsonArray("events");
                 for(JsonElement e:rows){if(e.isJsonObject())result.add(e.getAsJsonObject());}
@@ -354,7 +356,7 @@ public class AnnouncementBoardManager {
                     if(url.matches("https://discord\\.com/events/[0-9]+/[0-9]+")){
                         String text="Zobacz na Discordzie";center(body,text,cx,cw,yy,BLUE);
                         int tw=width(body,text);Rectangle hit=new Rectangle(cx+(cw-tw)/2-3,yy-12,tw+6,16).intersection(contentArea);
-                        if(!hit.isEmpty())hits.put(hit,()->SwingUtilities.invokeLater(()->{try{Desktop.getDesktop().browse(java.net.URI.create(url));}catch(Exception ignored){}}));
+                        if(!hit.isEmpty())hits.put(hit,()->SwingUtilities.invokeLater(()->{try{LinkBrowser.browse(url);}catch(Exception ignored){}}));
                     }
                     yy+=12;divider(body,cx,yy,cw);yy+=18;
                     center(body,"Data:",cx,cw/2,yy,BLUE);center(body,"Zainteresowani:",cx+cw/2,cw/2,yy,BLUE);yy+=17;
@@ -376,5 +378,5 @@ public class AnnouncementBoardManager {
         }
     }
     private String date(JsonObject e){String date=value(e,"start");try{return Instant.parse(date).atZone(ZONE).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"));}catch(Exception ignored){return date;}}
-    public void stop(){running=false;close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);}
+    public void stop(){running=false;if(pollTask!=null)pollTask.cancel(false);MennicaNetwork.cancelCalls(http,this);close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);}
 }

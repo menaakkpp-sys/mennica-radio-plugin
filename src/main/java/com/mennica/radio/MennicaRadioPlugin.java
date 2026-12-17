@@ -20,15 +20,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.io.IOException;
-import java.net.URI;
 import java.text.Normalizer;
-import java.util.Arrays;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Set;
-import java.util.HashSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -73,7 +65,9 @@ import org.slf4j.LoggerFactory;
 import net.runelite.client.util.Text;
 
 @PluginDescriptor(
-    name = "Radio Mennica"
+    name = "Radio Mennica",
+    description = "Radio, voluntary clan recruitment, announcements, and local chat tools for the Mennica clan",
+    enabledByDefault = false
 )
 public class MennicaRadioPlugin extends Plugin
 {
@@ -100,6 +94,8 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private ClanChatFilterManager clanChatFilterManager;
 
     private ScheduledExecutorService scheduler;
+    private final java.util.List<java.util.concurrent.ScheduledFuture<?>> scheduledTasks = new java.util.ArrayList<>();
+    private volatile boolean running;
     private final AtomicBoolean requestInFlight = new AtomicBoolean(false);
     private volatile long lastEventId = -1L;
     private volatile long lastListenerEventId = -1L;
@@ -111,10 +107,13 @@ public class MennicaRadioPlugin extends Plugin
     private final AtomicBoolean trackRequestInFlight = new AtomicBoolean(false);
     private volatile String pairingToken = "";
     private volatile String radioPlayerNick = "";
+    private volatile String lastReportedNick = "";
+    private volatile String lastReportedToken = "";
     private volatile boolean pairedBrowserActive = false;
     private volatile String pendingPairCode = null;
     private volatile String pendingPairToken = null;
     private volatile long pendingPairStartedAt = 0L;
+    private final AtomicBoolean revokeInFlight = new AtomicBoolean(false);
     private final AtomicBoolean pairRequestInFlight = new AtomicBoolean(false);
     private final AtomicBoolean pairStatusInFlight = new AtomicBoolean(false);
     private final AtomicBoolean browserStatusInFlight = new AtomicBoolean(false);
@@ -134,24 +133,33 @@ public class MennicaRadioPlugin extends Plugin
     private volatile long currentTrackProgressUpdatedAt = 0L;
     private volatile long trackOverlayVisibleUntil = 0L;
     private TrackOverlay trackOverlay;
-    private RareDropDiagnosticOverlay rareDropDiagnosticOverlay;
-    private final Deque<String> rareDropDiagnostics = new LinkedList<>();
-    private final Set<String> simulatedClanMessages = new HashSet<>();
     private MouseAdapter overlayMouseListener;
     private static final SecureRandom secureRandom = new SecureRandom();
 
     @Override
     protected void startUp()
     {
+        running = true;
+        if ("Teczowy".equals(configManager.getConfiguration("mennica-radio", "trackOverlayProgressColor")))
+        {
+            configManager.setConfiguration("mennica-radio", "trackOverlayProgressColor", "Kolorowy");
+        }
         pairingToken = configManager.getConfiguration("mennica-radio", "skipPairingToken");
         if (pairingToken == null)
         {
             pairingToken = "";
         }
+        // Old pairing predates the new explicit checkbox consent. Revoke it once.
+        if (!config.connectToWebsite() && !pairingToken.isEmpty()) disconnectRadio();
+        String abandoned = configManager.getConfiguration("mennica-radio","pendingPairSecret");
+        if (abandoned != null && !abandoned.isEmpty()) {
+            queueRevocation(abandoned);
+            configManager.unsetConfiguration("mennica-radio","pendingPairSecret");
+            if (pairingToken.isEmpty()) configManager.setConfiguration("mennica-radio","connectToWebsite",false);
+        }
+        if (config.connectToWebsite() && pairingToken.isEmpty()) configManager.setConfiguration("mennica-radio","connectToWebsite",false);
         trackOverlay = new TrackOverlay();
         overlayManager.add(trackOverlay);
-        rareDropDiagnosticOverlay = new RareDropDiagnosticOverlay();
-        overlayManager.add(rareDropDiagnosticOverlay);
         clanAchievementManager.startUp();
         partyFinderManager.start();
         announcementBoardManager.start();
@@ -159,22 +167,11 @@ public class MennicaRadioPlugin extends Plugin
         overlayMouseListener = new MouseAdapter()
         {
             private boolean skipMousePressed;
-            private boolean diagnosticPanelPressed;
-            private int diagnosticButtonPressed = -1;
 
             @Override
             public MouseEvent mousePressed(MouseEvent event)
             {
-                diagnosticPanelPressed = rareDropDiagnosticOverlay != null
-                    && rareDropDiagnosticOverlay.isPointInside(event.getPoint());
-                int diagnosticButton = rareDropDiagnosticOverlay == null
-                    ? -1 : rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint());
-                if (diagnosticPanelPressed)
-                {
-                    diagnosticButtonPressed = diagnosticButton;
-                    event.consume();
-                }
-                else if (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
+                if (event.getButton() == MouseEvent.BUTTON1 && trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
                 {
                     skipMousePressed = true;
                     event.consume();
@@ -185,31 +182,7 @@ public class MennicaRadioPlugin extends Plugin
             @Override
             public MouseEvent mouseReleased(MouseEvent event)
             {
-                if (diagnosticPanelPressed)
-                {
-                    int pressed = diagnosticButtonPressed;
-                    diagnosticPanelPressed = false;
-                    diagnosticButtonPressed = -1;
-                    event.consume();
-                    boolean activate = pressed >= 0 && event.getButton() == MouseEvent.BUTTON1
-                        && rareDropDiagnosticOverlay != null
-                        && rareDropDiagnosticOverlay.getTestButtonAt(event.getPoint()) == pressed;
-                    if (activate)
-                    {
-                        final int button = pressed;
-                        clientThread.invoke(() -> {
-                            if (button == 5)
-                            {
-                                clearRareDropDiagnostics();
-                            }
-                            else
-                            {
-                                runDiagnosticSimulation(button);
-                            }
-                        });
-                    }
-                }
-                else if (skipMousePressed)
+                if (skipMousePressed)
                 {
                     event.consume();
                     boolean activate = event.getButton() == MouseEvent.BUTTON1
@@ -226,9 +199,7 @@ public class MennicaRadioPlugin extends Plugin
             @Override
             public MouseEvent mouseClicked(MouseEvent event)
             {
-                if ((rareDropDiagnosticOverlay != null
-                    && rareDropDiagnosticOverlay.isPointInside(event.getPoint()))
-                    || (trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint())))
+                if (event.getButton() == MouseEvent.BUTTON1 && trackOverlay != null && trackOverlay.isSkipButtonAt(event.getPoint()))
                 {
                     event.consume();
                 }
@@ -236,28 +207,28 @@ public class MennicaRadioPlugin extends Plugin
             }
         };
         mouseManager.registerMouseListener(overlayMouseListener);
-        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread thread = new Thread(r, "mennica-radio-poller");
-            thread.setDaemon(true);
-            return thread;
-        });
-        scheduler.scheduleWithFixedDelay(this::pollIfEnabled, 3L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 2L,
-            2L, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollSkipStatusIfEnabled, 3L,
-            2L, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
-            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS);
-        scheduler.scheduleWithFixedDelay(this::pollPairedBrowserStatus, 2L, 2L, TimeUnit.SECONDS);
+        scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollIfEnabled, 3L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollListenerCountIfEnabled, 5L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollCurrentTrackIfEnabled, 2L,
+            2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollSkipStatusIfEnabled, 3L,
+            2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollDiscordAnnouncementsIfEnabled, 9L,
+            POLL_INTERVAL_SECONDS, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollPairingStatus, 1L, 2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollPairedBrowserStatus, 2L, 2L, TimeUnit.SECONDS));
+        scheduledTasks.add(scheduler.scheduleWithFixedDelay(this::pollRevocations, 1L, 5L, TimeUnit.SECONDS));
     }
 
     @Override
     protected void shutDown()
     {
+        running = false;
+        for (java.util.concurrent.ScheduledFuture<?> task : scheduledTasks) task.cancel(false);
+        scheduledTasks.clear();
         clanChatFilterManager.stop();
         announcementBoardManager.stop();
         partyFinderManager.stop();
@@ -267,19 +238,21 @@ public class MennicaRadioPlugin extends Plugin
             scheduler.shutdownNow();
             scheduler = null;
         }
+        MennicaNetwork.cancelCalls(httpClient, this);
+        if (pendingPairToken != null) queueRevocation(pendingPairToken);
+        pendingPairCode = null;
+        pendingPairToken = null;
+        pairedBrowserActive = false;
+        revokeInFlight.set(false);
+        pairRequestInFlight.set(false);
+        pairStatusInFlight.set(false);
+        browserStatusInFlight.set(false);
+        skipRequestInFlight.set(false);
+        skipStatusInFlight.set(false);
         if (trackOverlay != null)
         {
             overlayManager.remove(trackOverlay);
             trackOverlay = null;
-        }
-        if (rareDropDiagnosticOverlay != null)
-        {
-            overlayManager.remove(rareDropDiagnosticOverlay);
-            rareDropDiagnosticOverlay = null;
-        }
-        synchronized (rareDropDiagnostics)
-        {
-            rareDropDiagnostics.clear();
         }
         if (overlayMouseListener != null)
         {
@@ -299,411 +272,13 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
-        boolean simulated;
-        synchronized (simulatedClanMessages)
-        {
-            simulated = event.getMessage() != null && simulatedClanMessages.remove(event.getMessage());
-        }
         clanAchievementManager.onChatMessage(event);
-        processClanDiagnosticMessage(event.getType(), event.getMessage(), simulated);
     }
 
     @Subscribe
     public void onScreenshotTaken(ScreenshotTaken event)
     {
         clanAchievementManager.onScreenshotTaken(event);
-    }
-
-    private void processClanDiagnosticMessage(ChatMessageType type, String rawMessage, boolean simulated)
-    {
-        if (type != ChatMessageType.CLAN_MESSAGE || !config.rareDropDiagnosticsEnabled())
-        {
-            return;
-        }
-
-        String sanitized = MessageSanitizer.sanitize(rawMessage == null ? "" : rawMessage, type);
-        if (sanitized.isEmpty() || sanitized.contains("</col>"))
-        {
-            return;
-        }
-
-        String message = Text.removeTags(sanitized).trim();
-        if (message.isEmpty())
-        {
-            return;
-        }
-
-        ClanSystemMessageClassifier.SystemMessageType category =
-            ClanSystemMessageClassifier.classify(rawMessage);
-        if (category == ClanSystemMessageClassifier.SystemMessageType.NORMAL)
-        {
-            return;
-        }
-
-        String localPlayerName = client.getLocalPlayer() == null
-            ? "" : client.getLocalPlayer().getName();
-        String prefix = "";
-        String diagnostic;
-        if (category == ClanSystemMessageClassifier.SystemMessageType.DROP)
-        {
-            java.util.Optional<RareDropMessageParser.RareDrop> parsed =
-                RareDropMessageParser.parseClanDrop(type, sanitized);
-            if (parsed.isPresent())
-            {
-                RareDropMessageParser.RareDrop drop = parsed.get();
-                boolean mine = !localPlayerName.isEmpty()
-                    && normalizePlayerName(localPlayerName).equals(normalizePlayerName(drop.getPlayerName()));
-                diagnostic = prefix + "DROP [" + (mine ? "YOUR DROP" : "OTHER PLAYER") + "] "
-                    + drop.getPlayerName() + " | " + drop.getItemName()
-                    + " | " + String.format(java.util.Locale.ROOT, "%,d", drop.getValue()) + " GP"
-                    + " | " + drop.getSourceName();
-                log.info("Clan rare drop detected: player={}, item={}, value={}, source={}, localPlayer={}, simulated={}",
-                    drop.getPlayerName(), drop.getItemName(), drop.getValue(), drop.getSourceName(),
-                    mine, simulated);
-            }
-            else
-            {
-                diagnostic = prefix + "DROP [PARSE FAILED] " + message;
-                log.warn("Clan drop category detected but details could not be parsed: {}", message);
-            }
-        }
-        else if (category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
-            || category == ClanSystemMessageClassifier.SystemMessageType.PET_DROP)
-        {
-            String marker;
-            if (category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP)
-            {
-                marker = " received special loot from a raid:";
-            }
-            else if (message.contains(" received a pet:"))
-            {
-                marker = " received a pet:";
-            }
-            else if (message.contains(" has a pet:"))
-            {
-                marker = " has a pet:";
-            }
-            else
-            {
-                marker = " has a funny feeling like";
-            }
-            String playerName = extractPlayerName(message, marker);
-            boolean mine = !playerName.isEmpty() && !localPlayerName.isEmpty()
-                && normalizePlayerName(localPlayerName).equals(normalizePlayerName(playerName));
-            String label = category == ClanSystemMessageClassifier.SystemMessageType.RAID_DROP
-                ? "RAID DROP" : "PET DROP";
-            String petName = category == ClanSystemMessageClassifier.SystemMessageType.PET_DROP
-                ? extractDiagnosticPetName(message) : "";
-            diagnostic = prefix + label + " [" + (mine ? "YOUR DROP" : "OTHER PLAYER") + "] "
-                + (playerName.isEmpty() ? message : playerName
-                    + (petName.isEmpty() ? " | " : " | " + petName + " | ") + message);
-        }
-        else
-        {
-            String label = category.name().replace('_', ' ');
-            diagnostic = prefix + "CLAN EVENT [" + label + "] " + message;
-            log.debug("Clan system event detected: category={}, message={}", category, message);
-        }
-
-        synchronized (rareDropDiagnostics)
-        {
-            rareDropDiagnostics.addFirst(toRuneLiteText(diagnostic));
-            while (rareDropDiagnostics.size() > 10)
-            {
-                rareDropDiagnostics.removeLast();
-            }
-        }
-    }
-
-    private static String extractDiagnosticPetName(String message)
-    {
-        if (message == null)
-        {
-            return "";
-        }
-        String[] markers = { " being followed:", " received a pet:", " has a pet:" };
-        for (String marker : markers)
-        {
-            int markerIndex = message.indexOf(marker);
-            if (markerIndex >= 0)
-            {
-                int start = markerIndex + marker.length();
-                int end = message.indexOf('.', start);
-                String name = message.substring(start, end < 0 ? message.length() : end).trim();
-                if (!name.isEmpty())
-                {
-                    return name;
-                }
-            }
-        }
-        return "";
-    }
-
-    private static String extractPlayerName(String message, String marker)
-    {
-        int markerIndex = message.indexOf(marker);
-        return markerIndex <= 0 ? "" : message.substring(0, markerIndex).trim();
-    }
-
-    private void clearRareDropDiagnostics()
-    {
-        synchronized (rareDropDiagnostics)
-        {
-            rareDropDiagnostics.clear();
-        }
-    }
-
-    private void runDiagnosticSimulation(int button)
-    {
-        if (!config.rareDropDiagnosticsEnabled())
-        {
-            return;
-        }
-        String localPlayerName = client.getLocalPlayer() == null
-            ? "" : client.getLocalPlayer().getName();
-        if (localPlayerName.isEmpty())
-        {
-            log.debug("Skipping Clan diagnostic simulation because the local player is unavailable.");
-            return;
-        }
-
-        if (button == 0)
-        {
-            simulateDropMessages(localPlayerName, false);
-        }
-        else if (button == 1)
-        {
-            simulateRaidDropMessage(localPlayerName);
-        }
-        else if (button == 2)
-        {
-            simulatePetDropMessage(localPlayerName);
-        }
-        else if (button == 3)
-        {
-            simulateDropMessages("DebowyJacek", true);
-        }
-        else if (button == 4)
-        {
-            simulateCollectionLogMessage(localPlayerName);
-        }
-    }
-
-    private void simulateCollectionLogMessage(String ignoredPlayerName)
-    {
-        String[] playerNames = {
-            "Zezima", "30zl", "Hallowfell", "MadAngel", "DebowyJacek",
-            "Lynx Titan", "B0aty", "Woox", "Settled", "J1mmy", "C Engineer",
-            "Framed", "Manked", "SoloMission", "Gnomonkey"
-        };
-        String[] itemNames = {
-            "Twisted bow", "Scythe of vitur", "Tumeken's shadow", "Elysian spirit shield",
-            "Dragon warhammer", "Abyssal whip", "Third-age pickaxe", "Pet dark core",
-            "Kree'arra", "Armadyl chestplate", "Bandos tassets", "Dragon claws",
-            "Kodai insignia", "Eternal gem", "Bloodhound", "Heron", "Tangleroot",
-            "Kalphite princess", "Mimic", "Giant squirrel", "Phoenix", "Chompy chick",
-            "Fish sack", "Dagon'hai robes", "Saradomin hilt", "Zamorakian spear",
-            "Onyx", "Enhanced crystal weapon seed", "Mutagen"
-        };
-        String playerName = playerNames[secureRandom.nextInt(playerNames.length)];
-        String itemName = itemNames[secureRandom.nextInt(itemNames.length)];
-        int totalEntries = 1530;
-        int entryNumber = 1 + secureRandom.nextInt(totalEntries);
-        String message = playerName + " received a new collection log item: "
-            + itemName + " (" + entryNumber + "/" + totalEntries + ")";
-        publishDiagnosticClanMessage(playerName, message);
-    }
-
-    private void simulateDropMessages(String playerName, boolean allTypes)
-    {
-        long value = 1L + secureRandom.nextInt(2_000_000_000);
-        publishDiagnosticClanMessage(playerName,
-            playerName + " received a drop: Hallowfell (" 
-                + String.format(java.util.Locale.ROOT, "%,d", value) + " coins) from Mad Angel.");
-        if (allTypes)
-        {
-            simulateRaidDropMessage(playerName);
-            simulatePetDropMessage(playerName);
-        }
-    }
-
-    private void simulateRaidDropMessage(String playerName)
-    {
-        long value = 1L + secureRandom.nextInt(2_000_000_000);
-        publishDiagnosticClanMessage(playerName,
-            playerName + " received special loot from a raid: Twisted bow ("
-                + String.format(java.util.Locale.ROOT, "%,d", value) + " coins).");
-    }
-
-    private void simulatePetDropMessage(String playerName)
-    {
-        publishDiagnosticClanMessage(playerName,
-            playerName + " has a funny feeling like they're being followed: Heron.");
-    }
-
-    private void publishDiagnosticClanMessage(String playerName, String message)
-    {
-        // Mark before adding the message: RuneLite may publish a ChatMessage event synchronously.
-        synchronized (simulatedClanMessages)
-        {
-            simulatedClanMessages.add(message);
-        }
-        // Keep the diagnostic label local, but let the achievement manager
-        // process this message exactly like a real Clan Chat system message.
-        client.addChatMessage(ChatMessageType.CLAN_MESSAGE, playerName, message, playerName);
-    }
-
-    private List<String> getRareDropDiagnosticSnapshot()
-    {
-        synchronized (rareDropDiagnostics)
-        {
-            return new ArrayList<>(rareDropDiagnostics);
-        }
-    }
-
-    private class RareDropDiagnosticOverlay extends Overlay
-    {
-        private final Rectangle[] testButtons = new Rectangle[6];
-
-        private RareDropDiagnosticOverlay()
-        {
-            super(MennicaRadioPlugin.this);
-            setPosition(OverlayPosition.TOP_LEFT);
-            setLayer(OverlayLayer.ABOVE_WIDGETS);
-            setMovable(true);
-            setResizable(true);
-            setPreferredSize(new Dimension(440, 450));
-            setMinimumSize(300);
-        }
-
-        @Override
-        public Dimension render(Graphics2D graphics)
-        {
-            if (!config.rareDropDiagnosticsEnabled())
-            {
-                return null;
-            }
-
-            List<String> entries = getRareDropDiagnosticSnapshot();
-            Rectangle bounds = getBounds();
-            int width = Math.max(300, bounds.width);
-            int rowHeight = 40;
-            int height = 121 + Math.max(1, entries.size()) * rowHeight + 8;
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setColor(new Color(18, 15, 12, 225));
-            g.fillRoundRect(0, 0, width, height, 8, 8);
-            g.setColor(new Color(190, 135, 65));
-            g.drawRoundRect(0, 0, width - 1, height - 1, 8, 8);
-            g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 13F));
-            g.setColor(new Color(255, 205, 125));
-            g.drawString("MENNICA - CLAN DROP DIAGNOSTICS (LAST 10)", 10, 19);
-            g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 10F));
-            String[] buttonLabels = {
-                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)", "COLLECTION LOG", "RESET PANEL"
-            };
-            int buttonWidth = (width - 30) / 2;
-            for (int i = 0; i < testButtons.length; i++)
-            {
-                int column = i % 2;
-                int row = i / 2;
-                Rectangle button = new Rectangle(10 + column * (buttonWidth + 10),
-                    28 + row * 27, buttonWidth, 22);
-                testButtons[i] = button;
-                g.setColor(new Color(74, 49, 27));
-                g.fillRoundRect(button.x, button.y, button.width, button.height, 6, 6);
-                g.setColor(new Color(220, 165, 92));
-                g.drawRoundRect(button.x, button.y, button.width, button.height, 6, 6);
-                g.setColor(new Color(255, 225, 180));
-                g.drawString(buttonLabels[i], button.x + 7, button.y + 15);
-            }
-            g.setFont(g.getFont().deriveFont(java.awt.Font.PLAIN, 11F));
-
-            if (entries.isEmpty())
-            {
-                g.setColor(Color.LIGHT_GRAY);
-                g.drawString("Waiting for system Clan chat messages...", 10, 128);
-            }
-            else
-            {
-                int y = 128;
-                for (String entry : entries)
-                {
-                    g.setColor(entry.contains("[YOUR DROP]")
-                        ? new Color(120, 225, 145)
-                        : entry.contains("[OTHER PLAYER]")
-                            ? new Color(235, 205, 130)
-                            : new Color(235, 145, 125));
-                    String[] parts = entry.split(" \\| ", 4);
-                    String firstLine = parts.length > 0 ? parts[0] : entry;
-                    String secondLine = parts.length > 1
-                        ? String.join(" | ", java.util.Arrays.copyOfRange(parts, 1, parts.length))
-                        : "";
-                    int maxWidth = width - 20;
-                    FontMetrics metrics = g.getFontMetrics();
-                    while (firstLine.length() > 3 && metrics.stringWidth(firstLine) > maxWidth)
-                    {
-                        firstLine = firstLine.substring(0, firstLine.length() - 4) + "...";
-                    }
-                    while (secondLine.length() > 3 && metrics.stringWidth(secondLine) > maxWidth)
-                    {
-                        secondLine = secondLine.substring(0, secondLine.length() - 4) + "...";
-                    }
-                    g.drawString(firstLine, 10, y);
-                    if (!secondLine.isEmpty())
-                    {
-                        g.setColor(new Color(225, 225, 225));
-                        g.drawString(secondLine, 10, y + 14);
-                    }
-                    y += rowHeight;
-                }
-            }
-            g.dispose();
-            return new Dimension(width, height);
-        }
-
-        private java.awt.Point toLocalPoint(java.awt.Point point)
-        {
-            if (point == null)
-            {
-                return null;
-            }
-            Rectangle bounds = getBounds();
-            return new java.awt.Point(point.x - bounds.x, point.y - bounds.y);
-        }
-
-        private boolean isPointInside(java.awt.Point point)
-        {
-            if (!config.rareDropDiagnosticsEnabled() || point == null)
-            {
-                return false;
-            }
-            Rectangle bounds = getBounds();
-            return bounds.contains(point);
-        }
-
-        private int getTestButtonAt(java.awt.Point point)
-        {
-            if (!config.rareDropDiagnosticsEnabled() || point == null)
-            {
-                return -1;
-            }
-            java.awt.Point local = toLocalPoint(point);
-            for (int i = 0; i < testButtons.length; i++)
-            {
-                if (testButtons[i] != null && testButtons[i].contains(local))
-                {
-                    return i;
-                }
-            }
-            return -1;
-        }
-    }
-
-    private static String normalizePlayerName(String name)
-    {
-        return name == null
-            ? ""
-            : name.replace('_', ' ').trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
     }
 
     @Subscribe
@@ -714,17 +289,98 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
+        if ("clanAchievementsEnabled".equals(event.getKey()) || "dropShareButtonEnabled".equals(event.getKey()) || "achievementClanName".equals(event.getKey()))
+        {
+            clanAchievementManager.onPrivacySettingsChanged();
+        }
+
         if ("skipCountEnabled".equals(event.getKey()))
         {
             updateTrackAnnouncementClanChat();
         }
 
-        if ("connectToWebsite".equals(event.getKey())
-            && "true".equalsIgnoreCase(event.getNewValue()))
+        if ("enabled".equals(event.getKey()) && !config.enabled())
         {
-            configManager.setConfiguration("mennica-radio", "connectToWebsite", false);
-            clientThread.invoke(this::startPairing);
+            MennicaNetwork.cancelCalls(httpClient, this);
+            if (pendingPairToken != null) pairingFailed(pendingPairToken,"Pairing cancelled because radio announcements are disabled.");
+            pairedBrowserActive = false;
         }
+
+        if ("connectToWebsite".equals(event.getKey()))
+        {
+            if (config.connectToWebsite()) clientThread.invoke(this::startPairing);
+            else { disconnectRadio(); clanAchievementManager.onPrivacySettingsChanged(); }
+        }
+    }
+
+    private synchronized void queueRevocation(String token)
+    {
+        if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) return;
+        String old = config.revocationTokens();
+        java.util.Set<String> tokens = new java.util.LinkedHashSet<>(java.util.Arrays.asList(old.split(",")));
+        tokens.remove("");
+        tokens.add(token);
+        configManager.setConfiguration("mennica-radio","revocationTokens",String.join(",",tokens));
+    }
+
+    private synchronized void disconnectRadio()
+    {
+        queueRevocation(pairingToken);
+        queueRevocation(pendingPairToken);
+        queueRevocation(config.pendingPairSecret());
+        pairingToken = "";
+        pendingPairCode = null;
+        pendingPairToken = null;
+        pairedBrowserActive = false;
+        lastReportedNick = "";
+        lastReportedToken = "";
+        configManager.unsetConfiguration("mennica-radio","skipPairingToken");
+        configManager.unsetConfiguration("mennica-radio","pendingPairSecret");
+        // Clear local controls immediately; server revocation retries independently.
+        if (running) notifyUser("Radio rozlaczone. Cofniecie tokena zostanie potwierdzone przez serwer.");
+    }
+
+    private void pollRevocations()
+    {
+        if (!running || !revokeInFlight.compareAndSet(false,true)) return;
+        String token = config.revocationTokens().split(",")[0];
+        if (!token.matches("[A-Za-z0-9_-]{40,60}")) { revokeInFlight.set(false); return; }
+        JsonObject body = new JsonObject();
+        body.addProperty("token",token);
+        Request request = MennicaNetwork.request(this).url(MennicaNetwork.BASE+"/api/radio/plugin/pair/revoke")
+            .post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
+        {
+            @Override public void onFailure(Call call,IOException exception) { revokeInFlight.set(false); }
+            @Override public void onResponse(Call call,Response response) throws IOException
+            {
+                try (Response closeable=response)
+                {
+                    if (closeable.isSuccessful())
+                    {
+                        synchronized (MennicaRadioPlugin.this)
+                        {
+                            java.util.Set<String> tokens = new java.util.LinkedHashSet<>(java.util.Arrays.asList(config.revocationTokens().split(",")));
+                            tokens.remove(token);
+                            tokens.remove("");
+                            configManager.setConfiguration("mennica-radio","revocationTokens",String.join(",",tokens));
+                        }
+                    }
+                }
+                finally { revokeInFlight.set(false); }
+            }
+        });
+    }
+
+    private void pairingFailed(String token, String message)
+    {
+        synchronized (this)
+        {
+            if (token != null && !token.equals(pendingPairToken)) return;
+            disconnectRadio();
+            configManager.setConfiguration("mennica-radio","connectToWebsite",false);
+        }
+        notifyUser(message);
     }
 
     @Subscribe
@@ -742,27 +398,29 @@ public class MennicaRadioPlugin extends Plugin
         if(nick.matches("[A-Za-z0-9 _-]{1,12}"))radioPlayerNick=nick;
     }
 
-    private void startPairing()
+    private synchronized void startPairing()
     {
+        if (!running || !config.connectToWebsite() || !pairingToken.isEmpty()) return;
         updateRadioPlayerNick();
         if(client.getGameState()!=net.runelite.api.GameState.LOGGED_IN||client.getLocalPlayer()==null||radioPlayerNick.isEmpty())
         {
-            notifyUser("Zaloguj sie do gry przed parowaniem radia.");
+            pairingFailed(null,"Zaloguj sie do gry przed parowaniem radia.");
+            return;
+        }
+        if (!running || !config.enabled())
+        {
+            pairingFailed(null,"Enable radio announcements before pairing.");
             return;
         }
         if (pendingPairCode != null || !pairRequestInFlight.compareAndSet(false, true))
         {
             return;
         }
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             pairRequestInFlight.set(false);
-            notifyUser("Set the Mennica website HTTPS URL in plugin settings first.");
+            pairingFailed(null,"Set https://miednica.site as the website URL in plugin settings first.");
             return;
         }
         final String serverBase = base;
@@ -778,20 +436,22 @@ public class MennicaRadioPlugin extends Plugin
         body.addProperty("code", code);
         body.addProperty("tokenHash", sha256Hex(token));
         body.addProperty("nick", radioPlayerNick);
-        Request request = new Request.Builder()
+        pendingPairToken = token;
+        configManager.setConfiguration("mennica-radio","pendingPairSecret",token);
+        Request request = MennicaNetwork.request(this)
             .url(base + "/api/radio/plugin/pair/start")
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
 
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
             {
                 pairRequestInFlight.set(false);
                 log.warn("Could not start RuneLite pairing", exception);
-                notifyUser("Could not start website pairing. Check the server URL.");
+                pairingFailed(token,"Could not start website pairing. Check the server URL.");
             }
 
             @Override
@@ -799,14 +459,17 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled() || !config.connectToWebsite() || !token.equals(pendingPairToken)) return;
                     if (!closeable.isSuccessful())
                     {
-                        notifyUser("Could not start website pairing. HTTP " + closeable.code());
+                        pairingFailed(token,"Could not start website pairing. HTTP " + closeable.code());
                         return;
                     }
-                    pendingPairCode = code;
-                    pendingPairToken = token;
-                    pendingPairStartedAt = System.currentTimeMillis();
+                    synchronized (MennicaRadioPlugin.this) {
+                        if (!running || !config.connectToWebsite() || !token.equals(pendingPairToken)) return;
+                        pendingPairStartedAt = System.currentTimeMillis();
+                        pendingPairCode = code;
+                    }
                     String pairUrl = serverBase + "/?mennicaPair=" + code;
                     // Open the pairing URL immediately from the HTTP callback.
                     // Do not queue this behind another async task: the pairing code is
@@ -833,22 +496,17 @@ public class MennicaRadioPlugin extends Plugin
     private void pollPairingStatus()
     {
         String code = pendingPairCode;
-        if (code == null || pairStatusInFlight.get())
+        final String expectedToken = pendingPairToken;
+        if (!running || !config.enabled() || !config.connectToWebsite() || code == null || expectedToken == null || pairStatusInFlight.get())
         {
             return;
         }
         if (System.currentTimeMillis() - pendingPairStartedAt > 300000L)
         {
-            pendingPairCode = null;
-            pendingPairToken = null;
-            notifyUser("Website pairing expired. Try connecting again.");
+            pairingFailed(expectedToken,"Website pairing expired. Try connecting again.");
             return;
         }
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://"))
         {
             return;
@@ -859,8 +517,8 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
         url = url.newBuilder().addQueryParameter("codeHash", sha256Hex(code)).build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").get().build();
-        httpClient.newCall(request).enqueue(new Callback()
+        Request request = MennicaNetwork.request(this).url(url).header("Accept", "application/json").get().build();
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -874,11 +532,10 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled() || !config.connectToWebsite() || !code.equals(pendingPairCode) || !expectedToken.equals(pendingPairToken)) return;
                     if (closeable.code() == 410)
                     {
-                        pendingPairCode = null;
-                        pendingPairToken = null;
-                        notifyUser("Website pairing expired. Try connecting again.");
+                        pairingFailed(expectedToken,"Website pairing expired. Try connecting again.");
                         return;
                     }
                     if (!closeable.isSuccessful() || closeable.body() == null)
@@ -888,11 +545,12 @@ public class MennicaRadioPlugin extends Plugin
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
                     if (payload != null && payload.has("confirmed") && payload.get("confirmed").getAsBoolean())
                     {
-                        String token = pendingPairToken;
-                        if (token != null)
+                        synchronized (MennicaRadioPlugin.this)
                         {
-                            pairingToken = token;
-                            configManager.setConfiguration("mennica-radio", "skipPairingToken", token);
+                            if (!running || !config.connectToWebsite() || !code.equals(pendingPairCode) || !expectedToken.equals(pendingPairToken)) return;
+                            pairingToken = expectedToken;
+                            configManager.setConfiguration("mennica-radio", "skipPairingToken", expectedToken);
+                            configManager.unsetConfiguration("mennica-radio","pendingPairSecret");
                             pendingPairCode = null;
                             pendingPairToken = null;
                             notifyUser("RuneLite is connected to your active Mennica radio session.");
@@ -913,7 +571,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollPairedBrowserStatus()
     {
-        if (!config.enabled() || pairingToken == null || pairingToken.isEmpty())
+        if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty())
         {
             pairedBrowserActive = false;
             return;
@@ -922,11 +580,7 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             pairedBrowserActive = false;
@@ -934,14 +588,19 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
         JsonObject body = new JsonObject();
-        body.addProperty("token", pairingToken);
-        if(!radioPlayerNick.isEmpty())body.addProperty("nick", radioPlayerNick);
-        Request request = new Request.Builder()
+        final String requestedToken = pairingToken;
+        final String requestedNick = radioPlayerNick;
+        body.addProperty("token", requestedToken);
+        if (!requestedNick.isEmpty() && (!requestedNick.equals(lastReportedNick) || !requestedToken.equals(lastReportedToken)))
+        {
+            body.addProperty("nick", requestedNick);
+        }
+        Request request = MennicaNetwork.request(this)
             .url(base + "/api/radio/plugin/status")
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -956,12 +615,26 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         pairedBrowserActive = false;
                         return;
                     }
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (!config.connectToWebsite() || !requestedToken.equals(pairingToken)) return;
+                    if (payload != null && payload.has("paired") && !payload.get("paired").getAsBoolean()) {
+                        synchronized (MennicaRadioPlugin.this) {
+                            if (requestedToken.equals(pairingToken)) { disconnectRadio(); configManager.setConfiguration("mennica-radio","connectToWebsite",false); }
+                        }
+                        return;
+                    }
+                    if (payload != null && payload.has("paired") && payload.get("paired").getAsBoolean()
+                        && !requestedNick.isEmpty() && requestedToken.equals(pairingToken) && config.connectToWebsite())
+                    {
+                        lastReportedNick = requestedNick;
+                        lastReportedToken = requestedToken;
+                    }
                     pairedBrowserActive = payload != null
                         && payload.has("paired") && payload.get("paired").getAsBoolean()
                         && payload.has("active") && payload.get("active").getAsBoolean()
@@ -982,7 +655,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void submitSkipVote()
     {
-        if (pairingToken == null || pairingToken.isEmpty() || !pairedBrowserActive)
+        if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty() || !pairedBrowserActive)
         {
             return;
         }
@@ -991,11 +664,7 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://"))
         {
             skipRequestInFlight.set(false);
@@ -1006,12 +675,12 @@ public class MennicaRadioPlugin extends Plugin
         body.addProperty("token", pairingToken);
         body.addProperty("videoId", currentVideoId);
         body.addProperty("startedAt", currentTrackStartedAt);
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(base + "/api/radio/plugin/skip")
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1025,6 +694,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (closeable.body() == null)
                     {
                         notifyUser("SKIP vote failed. HTTP " + closeable.code());
@@ -1242,7 +912,7 @@ public class MennicaRadioPlugin extends Plugin
                     return new Color(255, 220, 70);
                 case Niebieski:
                     return new Color(90, 170, 255);
-                case Teczowy:
+                case Kolorowy:
                     int width = Math.max(2, endX - startX);
                     return new LinearGradientPaint(
                         startX, 0, startX + width, 0,
@@ -1280,16 +950,12 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollIfEnabled()
     {
-        if (!config.enabled() || requestInFlight.get())
+        if (!running || !config.enabled() || requestInFlight.get())
         {
             return;
         }
 
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             return;
@@ -1302,7 +968,7 @@ public class MennicaRadioPlugin extends Plugin
         }
         url = url.newBuilder().addQueryParameter("after", Long.toString(lastEventId)).build();
 
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(url)
             .header("Accept", "application/json")
             .get()
@@ -1313,7 +979,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1327,6 +993,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -1401,7 +1068,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollListenerCountIfEnabled()
     {
-        if (!config.enabled() || !config.listenerCountAnnouncementsEnabled())
+        if (!running || !config.enabled() || !config.listenerCountAnnouncementsEnabled())
         {
             // Start from the current server cursor when the option is enabled again.
             lastListenerEventId = -1L;
@@ -1412,11 +1079,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             return;
@@ -1431,7 +1094,7 @@ public class MennicaRadioPlugin extends Plugin
             .addQueryParameter("after", Long.toString(lastListenerEventId))
             .build();
 
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(url)
             .header("Accept", "application/json")
             .get()
@@ -1442,7 +1105,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1456,6 +1119,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -1533,7 +1197,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollDiscordAnnouncementsIfEnabled()
     {
-        if (!config.enabled() || !config.discordAnnouncementsEnabled()
+        if (!running || !config.enabled() || !config.discordAnnouncementsEnabled()
             || (!config.privateChatEnabled() && !config.clanChatEnabled()))
         {
             lastDiscordEventId = -1L;
@@ -1544,11 +1208,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             return;
@@ -1563,7 +1223,7 @@ public class MennicaRadioPlugin extends Plugin
             .addQueryParameter("after", Long.toString(lastDiscordEventId))
             .build();
 
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(url)
             .header("Accept", "application/json")
             .get()
@@ -1574,7 +1234,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1588,6 +1248,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -1652,7 +1313,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void pollSkipStatusIfEnabled()
     {
-        if (!config.enabled() || pairingToken == null || pairingToken.isEmpty()
+        if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty()
             || currentVideoId == null || currentVideoId.isEmpty() || currentTrackStartedAt <= 0L)
         {
             boolean hadSkipCount = currentSkipVotes != 0 || currentSkipListeners != 0;
@@ -1666,11 +1327,7 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             skipStatusInFlight.set(false);
@@ -1681,12 +1338,12 @@ public class MennicaRadioPlugin extends Plugin
         body.addProperty("token", pairingToken);
         body.addProperty("videoId", currentVideoId);
         body.addProperty("startedAt", currentTrackStartedAt);
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(base + "/api/radio/plugin/skip-status")
             .header("Accept", "application/json")
             .post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body)))
             .build();
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1700,6 +1357,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null) return;
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
                     if (payload == null || !requestedTrackKey.equals(currentVideoId + ":" + currentTrackStartedAt)) return;
@@ -1755,7 +1413,7 @@ public class MennicaRadioPlugin extends Plugin
     }
     private void pollCurrentTrackIfEnabled()
     {
-        if (!config.enabled())
+        if (!running || !config.enabled())
         {
             lastTrackKey = null;
             observedEmptyQueue = false;
@@ -1779,11 +1437,7 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        String base = config.serverUrl() == null ? "" : config.serverUrl().trim();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://") || base.length() > 200)
         {
             return;
@@ -1795,13 +1449,13 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        Request request = new Request.Builder()
+        Request request = MennicaNetwork.request(this)
             .url(url)
             .header("Accept", "application/json")
             .get()
             .build();
 
-        httpClient.newCall(request).enqueue(new Callback()
+        MennicaNetwork.client(httpClient).newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -1815,6 +1469,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
+                    if (!running || !config.enabled()) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         return;
@@ -2012,12 +1667,12 @@ public class MennicaRadioPlugin extends Plugin
             int childId = WidgetUtil.componentToId(entry.getParam1());
             if (groupId == InterfaceID.PM_CHAT && isFirstListenerPrivateMessage(groupId, childId))
             {
-                MenuEntry openMennica = client.createMenuEntry(-1)
+                client.createMenuEntry(-1)
                     .setOption(FIRST_LISTENER_WEBSITE_OPTION)
                     .setTarget("")
                     .setType(MenuAction.RUNELITE)
                     .onClick(menuEntry -> CompletableFuture.runAsync(this::openWebsite));
-                client.setMenuEntries(new MenuEntry[] { openMennica });
+                // Keep native Report and other menu entries available.
                 return;
             }
         }
@@ -2075,7 +1730,7 @@ public class MennicaRadioPlugin extends Plugin
         ascii = Normalizer.normalize(ascii, Normalizer.Form.NFD)
             .replaceAll("\\p{M}+", "");
         // RuneLite's chat font does not reliably support emoji or other non-ASCII glyphs.
-        return ascii.replaceAll("[^\\x20-\\x7E]", "").trim();
+        return ascii.replaceAll("[^\\x20-\\x7E]", "").replace("<", "").replace(">", "").trim();
     }
 
     @Provides
