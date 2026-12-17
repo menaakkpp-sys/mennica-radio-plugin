@@ -75,28 +75,38 @@ public class PartyFinderManager {
                     Rectangle clip=scroll.getBounds();
                     for(net.runelite.api.widgets.Widget w:children) {
                         if(w==null || w.isHidden() || w.getText()==null) continue;
-                        String id=active.get(net.runelite.client.util.Text.removeTags(w.getText()));
-                        if(id==null || hidden.contains(id)) continue;
-                        Rectangle b=w.getBounds();
-                        // The clan prefix may be embedded in the same widget or rendered separately.
-                        int x=-1;
                         String raw=net.runelite.client.util.Text.removeTags(w.getText());
-                        for(net.runelite.api.widgets.Widget channel:children) {
-                            if(channel==null || channel.getText()==null || channel.isHidden()) continue;
-                            String prefix=net.runelite.client.util.Text.removeTags(channel.getText()).trim();
-                            Rectangle cb=channel.getBounds();
-                            if(Math.abs(cb.y-b.y)<3 && cb.x<=b.x && prefix.matches("\\[[^\\]]+\\]") && !prefix.matches("\\[\\d{1,2}:\\d{2}(:\\d{2})?\\]")) {
-                                if(cb.width>=35 && cb.x+35<=b.x) x=cb.x;
+                        String id=active.get(raw);
+                        String matched=raw;
+                        if(id==null) {
+                            for(Map.Entry<String,String> entry:active.entrySet()) {
+                                if(raw.endsWith(entry.getKey()) && raw.substring(0,raw.length()-entry.getKey().length()).contains("]")) {
+                                    id=entry.getValue();matched=entry.getKey();break;
+                                }
                             }
                         }
-                        if(x<0) continue;
-                        int y=b.y;
-                        Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
-                        if(!clip.contains(yes)||!clip.contains(no)) continue;
-                        g.setColor(new Color(20,25,20));g.fill(yes);g.fill(no);
-                        g.setColor(Color.GREEN);g.drawLine(x+3,y+7,x+7,y+11);g.drawLine(x+7,y+11,x+13,y+3);
-                        g.setColor(Color.RED);g.drawLine(x+21,y+3,x+31,y+12);g.drawLine(x+31,y+3,x+21,y+12);
-                        hitboxes.put(yes,"join:"+id);hitboxes.put(no,"hide:"+id);
+                        if(id==null || hidden.contains(id)) continue;
+                        Rectangle b=w.getBounds();
+                        int x=-1;
+                        java.util.regex.Matcher prefix=java.util.regex.Pattern.compile("\\[[^\\]\\r\\n]+\\]").matcher(raw.substring(0,Math.max(0,raw.length()-matched.length())));
+                        while(prefix.find()) {
+                            if(!prefix.group().matches("\\[\\d{1,2}:\\d{2}(:\\d{2})?\\]")) {
+                                x=b.x+g.getFontMetrics().stringWidth(raw.substring(0,prefix.start()));break;
+                            }
+                        }
+                        if(x<0) for(net.runelite.api.widgets.Widget channel:children) {
+                            if(channel==null || channel.getText()==null || channel.isHidden()) continue;
+                            String label=net.runelite.client.util.Text.removeTags(channel.getText()).trim();
+                            Rectangle cb=channel.getBounds();
+                            if(Math.abs(cb.y-b.y)<3 && cb.x<b.x && label.matches("\\[[^\\]]+\\]") && !label.matches("\\[\\d{1,2}:\\d{2}(:\\d{2})?\\]") && cb.x+35<=b.x) {x=cb.x;break;}
+                        }
+                        if(x>=0) drawButtons(g,clip,x,b.y,id);
+                        if(config.partyFinderTestMode()) {
+                            int end=b.x+g.getFontMetrics().stringWidth(raw)+4;
+                            int y=b.y;
+                            if(end+35>clip.x+clip.width) {end=clip.x+clip.width-36;y=b.y+Math.max(0,b.height-15);}
+                            drawButtons(g,clip,end,y,id);
+                        }
                     }
                 }
                 return null;
@@ -141,6 +151,14 @@ public class PartyFinderManager {
             toolbar.addNavigation(navigation);
         });
         executor.scheduleWithFixedDelay(() -> submit("list","","",0),2,5,TimeUnit.SECONDS);
+    }
+    private void drawButtons(Graphics2D g,Rectangle clip,int x,int y,String id) {
+        Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
+        if(!clip.contains(yes)||!clip.contains(no)) return;
+        g.setColor(new Color(20,25,20));g.fill(yes);g.fill(no);
+        g.setColor(Color.GREEN);g.drawLine(x+3,y+7,x+7,y+11);g.drawLine(x+7,y+11,x+13,y+3);
+        g.setColor(Color.RED);g.drawLine(x+21,y+3,x+31,y+12);g.drawLine(x+31,y+3,x+21,y+12);
+        hitboxes.put(yes,"join:"+id);hitboxes.put(no,"hide:"+id);
     }
     public void stop() {
         running=false;
