@@ -39,9 +39,9 @@ public class PartyFinderManager {
     }
     private java.awt.image.BufferedImage icon(boolean yes){
         java.awt.image.BufferedImage image=new java.awt.image.BufferedImage(14,12,java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g=image.createGraphics();g.setColor(new Color(38,33,24));g.fillRect(0,0,13,12);
+        Graphics2D g=image.createGraphics();g.setColor(new Color(38,33,24));g.fillRoundRect(1,1,12,10,3,3);
         g.setColor(yes?new Color(72,235,84):new Color(245,72,61));g.setStroke(new BasicStroke(2));
-        if(yes){g.drawLine(2,6,5,9);g.drawLine(5,9,11,2);}else{g.drawLine(3,2,10,9);g.drawLine(10,2,3,9);}g.dispose();return image;
+        if(yes){g.drawLine(3,6,6,8);g.drawLine(6,8,11,3);}else{g.drawLine(4,3,10,8);g.drawLine(10,3,4,8);}g.dispose();return image;
     }
     private String tag(int index){return "<img="+index+">";}
     private TrackedLine tracked(String text){
@@ -82,7 +82,15 @@ public class PartyFinderManager {
                 if(name==null||name.isHidden()||name.getText()==null||name.getFont()==null)continue;
                 java.util.regex.Matcher m=prefix.matcher(name.getText());
                 if(m.find()){
-                    String replacement=m.replaceFirst(java.util.regex.Matcher.quoteReplacement(pair));
+                    // Preserve the original prefix slot; center both native icons inside it.
+                    int originalWidth=name.getFont().getTextWidth(m.group());
+                    int pairWidth=name.getFont().getTextWidth(pair);
+                    int space=Math.max(1,name.getFont().getTextWidth(" "));
+                    int pads=Math.max(0,(originalWidth-pairWidth)/space);
+                    String centered=" ".repeat(pads/2)+pair+" ".repeat(pads-pads/2);
+                    String replacement=m.replaceFirst(java.util.regex.Matcher.quoteReplacement(centered));
+                    if(name.getFont().getTextWidth(replacement)>name.getWidth())
+                        replacement=m.replaceFirst(java.util.regex.Matcher.quoteReplacement(" ".repeat(pads/2)+pair));
                     if(name.getFont().getTextWidth(replacement)<=name.getWidth()) {name.setText(replacement);name.revalidate();}
                     break;
                 }
@@ -101,7 +109,9 @@ public class PartyFinderManager {
         for(int index:new int[]{yes,no}){
             int pos=raw.indexOf(tag(index));if(pos<0)continue;
             int x=b.x+widget.getFont().getTextWidth(raw.substring(0,pos));
-            Rectangle rect=new Rectangle(x,b.y,14,12);
+            int baseline=widget.getFont().getBaseline();
+            int y=b.y+Math.max(0,baseline-12);
+            Rectangle rect=new Rectangle(x,y,14,12);
             if(clip.contains(rect)&&b.contains(rect))hitboxes.put(rect,(index==yes?"join:":"hide:")+line.id);
         }
     }
@@ -117,6 +127,9 @@ public class PartyFinderManager {
     private String rendered="";
     private String testToken;
     private final Map<Integer,String> testParties=new ConcurrentHashMap<>();
+    private String syncedTestParty="";
+    private volatile String requestNotice="";
+    private volatile long noticeUntil;
     private final Map<String,MessageNode> testMessages=new HashMap<>();
     private final Map<String,String> testPrevious=new HashMap<>();
     private volatile boolean running;
@@ -237,31 +250,116 @@ public class PartyFinderManager {
             executor.execute(() -> request(action,id,activity,capacity,name));
         });
     }
-    private void request(String action,String id,String activity,int capacity,String name) {
-        if(!running || !config.partyFinderEnabled()) return;
-        JsonObject body=new JsonObject(); boolean test=action.equals("testJoin")||action.equals("testLeave");
-        if(test && action.equals("testJoin") && !config.partyFinderTestMode()) return;
-        int slot=0;
-        if(test) {
-            for(int i=1;i<=5;i++) if(action.equals("testJoin")?!testParties.containsKey(i):id.equals(testParties.get(i))) {slot=i;break;}
-            if(slot==0)return;
-        }
-        String session=test?java.util.UUID.nameUUIDFromBytes((testToken+":"+slot).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-","")+testToken.substring(0,12):token;
-        body.addProperty("token",session); body.addProperty("action",action.equals("testJoin")?"join":action.equals("testLeave")?"leave":action);
-        body.addProperty("world",world);body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",test?"Testowy"+slot:name);
-        Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
-        try(Response response=http.newCall(req).execute()) {
-            if(!running) return;
-            if(!response.isSuccessful() || response.body()==null) { showStatus("Blad API: "+response.code()); return; }
-            if(test) {if(action.equals("testJoin"))testParties.put(slot,id);else testParties.remove(slot);submit("list","","",0);return;}
-            if(!config.partyFinderTestMode()) for(String party:new ArrayList<>(testParties.values())) submit("testLeave",party,"",0);
-            JsonArray parties=gson.fromJson(response.body().string(),JsonObject.class).getAsJsonArray("parties");
-            if(parties==null) return;
-            clientThread.invoke(() -> {if(running && config.partyFinderEnabled()) announce(parties);});
-            SwingUtilities.invokeLater(() -> {if(running) render(parties);});
-        } catch(Exception e) {showStatus("Brak polaczenia z Party Finder");}
+    private static final int TEST_LIMIT=5;
+    private String testSession(int slot){
+        return java.util.UUID.nameUUIDFromBytes((testToken+":"+slot).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-","")+testToken.substring(0,12);
     }
-    private void showStatus(String s) {SwingUtilities.invokeLater(() -> {if(status!=null) status.setText(s);});}
+    private static final class ApiResult {
+        final int code;final JsonObject body;
+        ApiResult(int code,JsonObject body){this.code=code;this.body=body;}
+        boolean ok(){return code>=200&&code<300;}
+        JsonArray parties(){return body==null?null:body.getAsJsonArray("parties");}
+    }
+    private ApiResult call(String action,String id,String activity,int capacity,String name,String session) throws java.io.IOException {
+        JsonObject body=new JsonObject();body.addProperty("token",session);body.addProperty("action",action);
+        body.addProperty("world",world);body.addProperty("id",id);body.addProperty("activity",activity);body.addProperty("capacity",capacity);body.addProperty("name",name);
+        Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
+        try(Response response=http.newCall(req).execute()){
+            JsonObject json=response.body()==null?null:gson.fromJson(response.body().string(),JsonObject.class);
+            return new ApiResult(response.code(),json);
+        }
+    }
+    private JsonObject findParty(JsonArray parties,String id){
+        if(parties!=null)for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(id.equals(p.get("id").getAsString()))return p;}
+        return null;
+    }
+    private boolean joined(JsonArray parties,String id){
+        JsonObject p=findParty(parties,id);return p!=null&&p.get("joined").getAsBoolean();
+    }
+    private String ownParty(JsonArray parties){
+        if(parties!=null)for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(p.get("owned").getAsBoolean())return p.get("id").getAsString();}
+        return "";
+    }
+    private void reconcileTests(JsonArray parties) throws java.io.IOException {
+        String owned=ownParty(parties);
+        // Expired and cancelled parties must release every locally reserved test slot.
+        testParties.entrySet().removeIf(entry->!entry.getValue().equals(owned));
+        if(owned.isEmpty()){syncedTestParty="";return;}
+        JsonObject p=findParty(parties,owned);
+        Set<String> names=new HashSet<>();
+        for(JsonElement n:p.getAsJsonArray("members"))names.add(n.getAsString());
+        testParties.entrySet().removeIf(entry->!names.contains("Testowy"+entry.getKey()));
+        if(config.partyFinderTestMode()&&!owned.equals(syncedTestParty)){
+            // Recover sessions after a plugin restart; verify with each independent token.
+            Map<Integer,String> recovered=new HashMap<>();
+            for(int i=1;i<=TEST_LIMIT;i++){
+                if(!names.contains("Testowy"+i))continue;
+                ApiResult check=call("list","","",0,"Testowy"+i,testSession(i));
+                if(!check.ok())return;
+                if(joined(check.parties(),owned))recovered.put(i,owned);
+            }
+            testParties.clear();testParties.putAll(recovered);syncedTestParty=owned;
+        }
+    }
+    private int freeTestSlot(){for(int i=1;i<=TEST_LIMIT;i++)if(!testParties.containsKey(i))return i;return 0;}
+    private void request(String action,String id,String activity,int capacity,String name) {
+        if(!running||!config.partyFinderEnabled())return;
+        try{
+            boolean test=action.equals("testJoin")||action.equals("testLeave")||action.equals("testReset");
+            if(test){
+                ApiResult snapshot=call("list","","",0,name,token);
+                if(!snapshot.ok()||snapshot.parties()==null){showStatus("Nie udalo sie odswiezyc druzyny");return;}
+                reconcileTests(snapshot.parties());
+                JsonObject party=findParty(snapshot.parties(),id);
+                if(party==null||!party.get("owned").getAsBoolean()){showStatus("Rekrutacja juz nie istnieje");publish(snapshot.parties());return;}
+                if(action.equals("testJoin")){
+                    if(!config.partyFinderTestMode())return;
+                    if(party.getAsJsonArray("members").size()>=party.get("capacity").getAsInt()){showStatus("Druzyna jest pelna");publish(snapshot.parties());return;}
+                    boolean added=false;
+                    while(freeTestSlot()!=0){
+                        int slot=freeTestSlot();ApiResult result=call("join",id,"",0,"Testowy"+slot,testSession(slot));
+                        if(result.ok()&&joined(result.parties(),id)){testParties.put(slot,id);added=true;showStatus("Dolaczyl Testowy"+slot);break;}
+                        if(result.code==409){
+                            ApiResult check=call("list","","",0,"Testowy"+slot,testSession(slot));
+                            if(check.ok()&&joined(check.parties(),id)){testParties.put(slot,id);continue;}
+                            showStatus("Druzyna pelna lub rekrutacja wygasla");break;
+                        }
+                        showStatus("Blad dolaczania: "+result.code);break;
+                    }
+                    if(!added&&freeTestSlot()==0)showStatus("Wykorzystano 5/5 postaci testowych");
+                }else{
+                    for(int slot=1;slot<=TEST_LIMIT;slot++)if(id.equals(testParties.get(slot))){
+                        ApiResult result=call("leave",id,"",0,"Testowy"+slot,testSession(slot));
+                        if(result.ok())testParties.remove(slot);else{showStatus("Blad usuwania: "+result.code);break;}
+                        if(action.equals("testLeave"))break;
+                    }
+                }
+                ApiResult updated=call("list","","",0,name,token);
+                if(updated.ok()&&updated.parties()!=null){reconcileTests(updated.parties());publish(updated.parties());}
+                return;
+            }
+            ApiResult result=call(action,id,activity,capacity,name,token);
+            if(!result.ok()){showStatus("Blad API: "+result.code);return;}
+            JsonArray parties=result.parties();if(parties==null)return;
+            reconcileTests(parties);
+            if(!config.partyFinderTestMode()){
+                syncedTestParty="";
+                for(Map.Entry<Integer,String> entry:new ArrayList<>(testParties.entrySet())){
+                    ApiResult left=call("leave",entry.getValue(),"",0,"Testowy"+entry.getKey(),testSession(entry.getKey()));
+                    if(left.ok())testParties.remove(entry.getKey());
+                }
+            }
+            publish(parties);
+        }catch(Exception e){showStatus("Brak polaczenia z Party Finder");}
+    }
+    private void publish(JsonArray parties){
+        clientThread.invoke(()->{if(running&&config.partyFinderEnabled())announce(parties);});
+        SwingUtilities.invokeLater(()->{if(running)render(parties);});
+    }
+    private void showStatus(String s){
+        requestNotice=s;noticeUntil=System.currentTimeMillis()+8000;
+        SwingUtilities.invokeLater(()->{if(status!=null)status.setText(s);});
+    }
     private String line(JsonObject p) {
         return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
     }
