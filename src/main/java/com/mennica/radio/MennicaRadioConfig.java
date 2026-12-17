@@ -343,4 +343,17 @@ public interface MennicaRadioConfig extends Config
     {
         return true;
     }
+
+    @ConfigItem(
+        keyName = "bossWeekTrackingEnabled",
+        name = "Zliczaj moj KC w Bossie tygodnia",
+        description = "Wysyła nick, bossa, osobiste KC i czas zabójstwa do konkursu Mennicy. Wysyłka działa tylko po sparowaniu i gdy jesteś członkiem klanu Mennica.",
+        warning = "Przesyłane do serwera Mennicy są Twój nick w grze, boss, killcount i czas zdarzenia. Wymaga połączenia z zewnętrznym serwerem.",
+        section = radioSettings,
+        position = 14
+    )
+    default boolean bossWeekTrackingEnabled()
+    {
+        return false;
+    }
 }

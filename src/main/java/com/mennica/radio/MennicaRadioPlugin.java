@@ -99,6 +99,7 @@ public class MennicaRadioPlugin extends Plugin
     private OkHttpClient serviceHttp;
     @Inject private Gson gson;
     @Inject private ClanAchievementManager clanAchievementManager;
+    @Inject private BossWeekManager bossWeekManager;
     @Inject private PartyFinderManager partyFinderManager;
     @Inject private AnnouncementBoardManager announcementBoardManager;
     @Inject private ClanChatFilterManager clanChatFilterManager;
@@ -161,6 +162,7 @@ public class MennicaRadioPlugin extends Plugin
         rareDropDiagnosticOverlay = new RareDropDiagnosticOverlay();
         overlayManager.add(rareDropDiagnosticOverlay);
         clanAchievementManager.startUp();
+        bossWeekManager.start();
         partyFinderManager.start();
         announcementBoardManager.start();
         clanChatFilterManager.start();
@@ -306,6 +308,7 @@ public class MennicaRadioPlugin extends Plugin
         announcementBoardManager.stop();
         partyFinderManager.stop();
         clanAchievementManager.shutDown();
+        bossWeekManager.stop();
         if (scheduler != null)
         {
             scheduler.shutdownNow();
@@ -361,6 +364,7 @@ public class MennicaRadioPlugin extends Plugin
             simulated = event.getMessage() != null && simulatedClanMessages.remove(event.getMessage());
         }
         clanAchievementManager.onChatMessage(event);
+        bossWeekManager.onChatMessage(event);
         processClanDiagnosticMessage(event.getType(), event.getMessage(), simulated);
     }
 
