@@ -591,10 +591,48 @@ public class MennicaRadioPlugin extends Plugin
                 + String.format(java.util.Locale.ROOT, "%,d", value) + " coins).");
     }
 
+    // Collectible pets from OSRS Wiki (https://oldschool.runescape.wiki/w/Pet).
+    // Only used by the developer diagnostic panel; each name is equally likely.
+    private static final String[] DIAGNOSTIC_PETS = {
+        "Abyssal orphan", "Aggy", "Baby Mole", "Baron",
+        "Bran", "Beef", "Butch", "Callisto cub",
+        "Dom", "Gull", "Hellpuppy", "Huberte",
+        "Ikkle Hydra", "Jal-Nib-Rek", "Kalphite Princess", "Lil' Zik",
+        "Lil'viathan", "Little Nightmare", "Maggot marquess", "Moxi",
+        "Muphin", "Nexling", "Nid", "Noon",
+        "Olmlet", "Pet chaos elemental", "Pet Dagannoth Prime", "Pet Dagannoth Rex",
+        "Pet Dagannoth Supreme", "Pet dark core", "Pet General Graardor", "Pet K'ril Tsutsaroth",
+        "Pet Kraken", "Pet Kree'arra", "Pet Smoke Devil", "Pet Snakeling",
+        "Pet Zilyana", "Phoenix", "Prince Black Dragon", "Scorpia's offspring",
+        "Scurry", "Skotos", "Smolcano", "Smol Heredit",
+        "Sraracha", "Tiny tempor", "Tumeken's guardian", "TzRek-Jad",
+        "Venenatis spiderling", "Vet'ion Jr.", "Vorki", "Wisp",
+        "Yami", "Youngllef", "Baby chinchompa", "Beaver",
+        "Giant Squirrel", "Heron", "Rift guardian", "Rock golem",
+        "Rocky", "Soup", "Tangleroot", "Abyssal protector",
+        "Bloodhound", "Chompy chick", "Herbi", "Lil' Creator",
+        "Pet Penance Queen", "Quetzin", "Mr McGroot"
+    };
+    private int lastDiagnosticPetIndex = -1;
+
     private void simulatePetDropMessage(String playerName)
     {
+        int index;
+        if (lastDiagnosticPetIndex < 0)
+        {
+            index = secureRandom.nextInt(DIAGNOSTIC_PETS.length);
+        }
+        else
+        {
+            index = secureRandom.nextInt(DIAGNOSTIC_PETS.length - 1);
+            if (index >= lastDiagnosticPetIndex) index++;
+        }
+        lastDiagnosticPetIndex = index;
+        String petName = DIAGNOSTIC_PETS[index];
+        // Preserve the original Clan Chat event path, including real achievement handling.
         publishDiagnosticClanMessage(playerName,
-            playerName + " has a funny feeling like they're being followed: Heron.");
+            playerName + " has a funny feeling like they're being followed: " + petName
+                + (petName.endsWith(".") ? "" : "."));
     }
 
     private void publishDiagnosticClanMessage(String playerName, String message)
