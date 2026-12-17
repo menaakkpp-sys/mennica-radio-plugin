@@ -77,6 +77,7 @@ public class PartyFinderManager {
             net.runelite.api.widgets.Widget msg=rows[i+1];
             if(msg==null||msg.isHidden())continue;
             TrackedLine line=tracked(msg.getText());if(!actionable(line))continue;
+            boolean placed=false;
             for(int offset:new int[]{2,0}){
                 net.runelite.api.widgets.Widget name=rows[i+offset];
                 if(name==null||name.isHidden()||name.getText()==null||name.getFont()==null)continue;
@@ -91,11 +92,11 @@ public class PartyFinderManager {
                     String replacement=m.replaceFirst(java.util.regex.Matcher.quoteReplacement(centered));
                     if(name.getFont().getTextWidth(replacement)>name.getWidth())
                         replacement=m.replaceFirst(java.util.regex.Matcher.quoteReplacement(" ".repeat(pads/2)+pair));
-                    if(name.getFont().getTextWidth(replacement)<=name.getWidth()) {name.setText(replacement);name.revalidate();}
+                    if(name.getFont().getTextWidth(replacement)<=name.getWidth()) {name.setText(replacement);name.revalidate();placed=true;}
                     break;
                 }
             }
-            if(config.partyFinderTestMode()&&msg.getFont()!=null){
+            if(!placed&&msg.getFont()!=null){
                 String original=msg.getText();
                 if(!original.contains(pair)&&msg.getFont().getTextWidth(original+" "+pair)<=msg.getWidth()){
                     msg.setText(original+" "+pair);msg.revalidate();
@@ -123,18 +124,18 @@ public class PartyFinderManager {
     private JTextArea status;
     private JLabel summary;
     private JScrollPane partyScroll;
-    private String token;
+    // Each JVM/plugin instance has its own secret, never shared through RuneLite config.
+    private final String token = newSessionToken();
+    private static String newSessionToken(){
+        byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
     private volatile int world;
     private volatile boolean wasLoggedIn;
     private volatile String lastName;
     private String rendered="";
-    private String testToken;
-    private final Map<Integer,String> testParties=new ConcurrentHashMap<>();
-    private String syncedTestParty="";
     private volatile String requestNotice="";
     private volatile long noticeUntil;
-    private final Map<String,MessageNode> testMessages=new HashMap<>();
-    private final Map<String,String> testPrevious=new HashMap<>();
     private volatile boolean running;
     private final Set<String> hidden = ConcurrentHashMap.newKeySet();
     private final Map<String,Long> reminders = new HashMap<>();
@@ -143,21 +144,9 @@ public class PartyFinderManager {
     private final Map<String,String> active = new HashMap<>();
 
     public void start() {
-        token = configManager.getConfiguration("mennica-radio","partyFinderToken");
-        if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) {
-            byte[] bytes = new byte[32]; new SecureRandom().nextBytes(bytes);
-            token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-            configManager.setConfiguration("mennica-radio","partyFinderToken",token);
-        }
-        testToken=configManager.getConfiguration("mennica-radio","partyFinderTestToken");
-        if(testToken==null || !testToken.matches("[A-Za-z0-9_-]{40,60}")) {
-            byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
-            testToken=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-            configManager.setConfiguration("mennica-radio","partyFinderTestToken",testToken);
-        }
         hidden.clear();
         String saved=configManager.getConfiguration("mennica-radio","partyFinderMutedIds");
-        if(saved!=null)try{for(JsonElement item:gson.fromJson(saved,JsonArray.class))if(item.isJsonPrimitive()&&item.getAsString().matches("(?:test:)?[a-zA-Z0-9-]{1,80}"))hidden.add(item.getAsString());}catch(RuntimeException ignored){}
+        if(saved!=null)try{for(JsonElement item:gson.fromJson(saved,JsonArray.class))if(item.isJsonPrimitive()&&item.getAsString().matches("[a-zA-Z0-9-]{1,80}"))hidden.add(item.getAsString());}catch(RuntimeException ignored){}
         running = true;
         eventBus.register(this);
         if(yesIcon<0)yesIcon=chatIcons.registerChatIcon(icon(true));
@@ -182,7 +171,7 @@ public class PartyFinderManager {
                         if(!actionable(line))continue;
                         iconHits(children[i+2],clip,line,yes,no);
                         iconHits(children[i],clip,line,yes,no);
-                        if(config.partyFinderTestMode())iconHits(msg,clip,line,yes,no);
+                        iconHits(msg,clip,line,yes,no);
                     }
                 }
                 return null;
@@ -198,7 +187,7 @@ public class PartyFinderManager {
                 if(e.getButton()==1 && (pressed=hit(e))!=null) e.consume(); return e;
             }
             @Override public java.awt.event.MouseEvent mouseReleased(java.awt.event.MouseEvent e) {
-                if(pressed!=null) {String action=pressed;pressed=null;e.consume();if(action.equals(hit(e))) {String id=action.substring(5);if(action.startsWith("join:")) {if(id.startsWith("test:")) submit("testJoin",id.substring(5),"",0);else submit("join",id,"",0);}else hide(id);}} return e;
+                if(pressed!=null) {String action=pressed;pressed=null;e.consume();if(action.equals(hit(e))) {String id=action.substring(5);if(action.startsWith("join:")) {submit("join",id,"",0);}else hide(id);}} return e;
             }
             @Override public java.awt.event.MouseEvent mouseClicked(java.awt.event.MouseEvent e) {if(hit(e)!=null)e.consume();return e;}
         };
@@ -257,7 +246,10 @@ public class PartyFinderManager {
             if(client.getGameState()!=GameState.LOGGED_IN || client.getLocalPlayer()==null) {
                 if(wasLoggedIn && client.getGameState()!=GameState.HOPPING && client.getGameState()!=GameState.LOADING) {
                     wasLoggedIn=false;
-                    if(lastName!=null && executor!=null && !executor.isShutdown()) executor.execute(() -> request("cancel","","",0,lastName));
+                    if(lastName!=null && executor!=null && !executor.isShutdown()) {
+                        final String departingName=lastName;
+                        executor.execute(()->leaveSession(departingName));
+                    }
                     active.clear(); actionableIds.clear(); tracked.clear();
                     SwingUtilities.invokeLater(()->render(new JsonArray()));
                 }
@@ -268,10 +260,6 @@ public class PartyFinderManager {
             if(name==null || executor==null || executor.isShutdown()) return;
             executor.execute(() -> request(action,id,activity,capacity,name));
         });
-    }
-    private static final int TEST_LIMIT=5;
-    private String testSession(int slot){
-        return java.util.UUID.nameUUIDFromBytes((testToken+":"+slot).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-","")+testToken.substring(0,12);
     }
     private static final class ApiResult {
         final int code;final JsonObject body;
@@ -288,90 +276,23 @@ public class PartyFinderManager {
             return new ApiResult(response.code(),json);
         }
     }
-    private JsonObject findParty(JsonArray parties,String id){
-        if(parties!=null)for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(id.equals(p.get("id").getAsString()))return p;}
-        return null;
-    }
-    private boolean joined(JsonArray parties,String id){
-        JsonObject p=findParty(parties,id);return p!=null&&p.get("joined").getAsBoolean();
-    }
-    private String ownParty(JsonArray parties){
-        if(parties!=null)for(JsonElement e:parties){JsonObject p=e.getAsJsonObject();if(p.get("owned").getAsBoolean())return p.get("id").getAsString();}
-        return "";
-    }
-    private void reconcileTests(JsonArray parties) throws java.io.IOException {
-        String owned=ownParty(parties);
-        // Expired and cancelled parties must release every locally reserved test slot.
-        testParties.entrySet().removeIf(entry->!entry.getValue().equals(owned));
-        if(owned.isEmpty()){syncedTestParty="";return;}
-        JsonObject p=findParty(parties,owned);
-        Set<String> names=new HashSet<>();
-        for(JsonElement n:p.getAsJsonArray("members"))names.add(n.getAsString());
-        testParties.entrySet().removeIf(entry->!names.contains("Testowy"+entry.getKey()));
-        if(config.partyFinderTestMode()&&!owned.equals(syncedTestParty)){
-            // Recover sessions after a plugin restart; verify with each independent token.
-            Map<Integer,String> recovered=new HashMap<>();
-            for(int i=1;i<=TEST_LIMIT;i++){
-                if(!names.contains("Testowy"+i))continue;
-                ApiResult check=call("list","","",0,"Testowy"+i,testSession(i));
-                if(!check.ok())return;
-                if(joined(check.parties(),owned))recovered.put(i,owned);
+    private void leaveSession(String name){
+        try{
+            ApiResult result=call("cancel","","",0,name,token);
+            if(!result.ok()||result.parties()==null)return;
+            for(JsonElement e:result.parties()){
+                JsonObject party=e.getAsJsonObject();
+                if(party.get("joined").getAsBoolean()&&!party.get("owned").getAsBoolean())
+                    call("leave",party.get("id").getAsString(),"",0,name,token);
             }
-            testParties.clear();testParties.putAll(recovered);syncedTestParty=owned;
-        }
+        }catch(Exception ignored){/* A leader's abandoned party expires on the server. */}
     }
-    private int freeTestSlot(){for(int i=1;i<=TEST_LIMIT;i++)if(!testParties.containsKey(i))return i;return 0;}
     private void request(String action,String id,String activity,int capacity,String name) {
         if(!running||!config.partyFinderEnabled())return;
         try{
-            boolean test=action.equals("testJoin")||action.equals("testLeave")||action.equals("testReset");
-            if(test){
-                ApiResult snapshot=call("list","","",0,name,token);
-                if(!snapshot.ok()||snapshot.parties()==null){showStatus("Nie udalo sie odswiezyc druzyny");return;}
-                reconcileTests(snapshot.parties());
-                JsonObject party=findParty(snapshot.parties(),id);
-                if(party==null||!party.get("owned").getAsBoolean()){showStatus("Rekrutacja juz nie istnieje");publish(snapshot.parties());return;}
-                if(action.equals("testJoin")){
-                    if(!config.partyFinderTestMode())return;
-                    if(party.getAsJsonArray("members").size()>=party.get("capacity").getAsInt()){showStatus("Druzyna jest pelna");publish(snapshot.parties());return;}
-                    boolean added=false;
-                    while(freeTestSlot()!=0){
-                        int slot=freeTestSlot();ApiResult result=call("join",id,"",0,"Testowy"+slot,testSession(slot));
-                        if(result.ok()&&joined(result.parties(),id)){testParties.put(slot,id);added=true;showStatus("Dolaczyl Testowy"+slot);break;}
-                        if(result.code==409){
-                            ApiResult check=call("list","","",0,"Testowy"+slot,testSession(slot));
-                            if(check.ok()&&joined(check.parties(),id)){testParties.put(slot,id);continue;}
-                            showStatus("Druzyna pelna lub rekrutacja wygasla");break;
-                        }
-                        showStatus("Blad dolaczania: "+result.code);break;
-                    }
-                    if(!added&&freeTestSlot()==0)showStatus("Wykorzystano 5/5 postaci testowych");
-                }else{
-                    for(int slot=1;slot<=TEST_LIMIT;slot++)if(id.equals(testParties.get(slot))){
-                        ApiResult result=call("leave",id,"",0,"Testowy"+slot,testSession(slot));
-                        if(result.ok())testParties.remove(slot);else{showStatus("Blad usuwania: "+result.code);break;}
-                        if(action.equals("testLeave"))break;
-                    }
-                }
-                ApiResult updated=call("list","","",0,name,token);
-                if(updated.ok()&&updated.parties()!=null){reconcileTests(updated.parties());publish(updated.parties());}
-                return;
-            }
             ApiResult result=call(action,id,activity,capacity,name,token);
             if(!result.ok()){showStatus("Blad API: "+result.code);return;}
             JsonArray parties=result.parties();if(parties==null)return;
-            try{
-            reconcileTests(parties);
-            if(!config.partyFinderTestMode()){
-                syncedTestParty="";
-                boolean removed=false;
-                for(Map.Entry<Integer,String> entry:new ArrayList<>(testParties.entrySet())){
-                    ApiResult left=call("leave",entry.getValue(),"",0,"Testowy"+entry.getKey(),testSession(entry.getKey()));
-                    if(left.ok()){testParties.remove(entry.getKey());removed=true;}
-                }
-                if(removed){ApiResult refreshed=call("list","","",0,name,token);if(refreshed.ok()&&refreshed.parties()!=null)parties=refreshed.parties();}
-            }
-            }catch(Exception e){showStatus("Blad synchronizacji postaci testowych");}
             publish(parties);
         }catch(Exception e){showStatus("Brak polaczenia z Party Finder");}
     }
@@ -395,10 +316,9 @@ public class PartyFinderManager {
         Set<String> ids=new HashSet<>();
         for(JsonElement element:parties){
             JsonObject p=element.getAsJsonObject();String id=p.get("id").getAsString(),text=line(p);
-            ids.add(id);ids.add("test:"+id);latest.put(id,text);latest.put("test:"+id,text);
+            ids.add(id);latest.put(id,text);
             boolean full=p.getAsJsonArray("members").size()>=p.get("capacity").getAsInt();
             boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
-            if(config.partyFinderTestMode()&&owned&&!full&&testParties.size()<5&&!hidden.contains("test:"+id))actionableIds.add("test:"+id);
             if(!owned&&!joined&&!full&&!hidden.contains(id)){actionableIds.add(id);active.put(text,id);}
         }
         boolean changed=!before.equals(actionableIds);
@@ -412,11 +332,8 @@ public class PartyFinderManager {
             }
         }
         for(JsonElement element:parties){
-            JsonObject p=element.getAsJsonObject();String id=p.get("id").getAsString(),text=line(p),testId="test:"+id;
+            JsonObject p=element.getAsJsonObject();String id=p.get("id").getAsString(),text=line(p);
             long interval=Math.max(5,config.partyFinderReminderSeconds())*1000L;
-            if(actionableIds.contains(testId)&&(!testMessages.containsKey(id)||now-reminders.getOrDefault(testId,0L)>=interval)){
-                testMessages.put(id,addTracked(testId,text));reminders.put(testId,now);
-            }
             if(hidden.contains(id))continue;
             if(!actionableIds.contains(id)){
                 if(!text.equals(previous.get(id))){client.addChatMessage(ChatMessageType.CLAN_MESSAGE,"",text,"");previous.put(id,text);}
@@ -428,14 +345,14 @@ public class PartyFinderManager {
             previous.put(id,text);
         }
         reminders.keySet().retainAll(ids);messages.keySet().retainAll(ids);previous.keySet().retainAll(ids);
-        testMessages.keySet().retainAll(ids);if(hidden.retainAll(ids))saveMuted();
+        if(hidden.retainAll(ids))saveMuted();
         if(changed)client.refreshChat();
     }
     @net.runelite.client.eventbus.Subscribe
     public void onConfigChanged(net.runelite.client.events.ConfigChanged event){
         if(!"mennica-radio".equals(event.getGroup())||!event.getKey().startsWith("partyFinder"))return;
-        if(!event.getKey().equals("partyFinderEnabled")&&!event.getKey().equals("partyFinderTestMode"))return;
-        clientThread.invoke(()->{if(!config.partyFinderEnabled()){actionableIds.clear();active.clear();}else if(!config.partyFinderTestMode())actionableIds.removeIf(id->id.startsWith("test:"));client.refreshChat();});
+        if(!event.getKey().equals("partyFinderEnabled"))return;
+        clientThread.invoke(()->{if(!config.partyFinderEnabled()){actionableIds.clear();active.clear();}client.refreshChat();});
     }
     public void addMenu(String text) {
         String id=active.get(text); if(id==null || hidden.contains(id)) return;
@@ -507,21 +424,11 @@ public class PartyFinderManager {
             JPanel row=new PartyPanelLayout.Row(5);row.setOpaque(false);row.setBorder(BorderFactory.createEmptyBorder(3,2,3,2));
             JLabel player=label(name,16,leader?GOLD:WHITE,leader);player.setIcon(new PartySymbol(14,leader?GOLD:new Color(132,170,140),leader));row.add(player,BorderLayout.CENTER);
             if(leader)row.add(label("LIDER",13,GOLD,true),BorderLayout.EAST);
-            else if(name.matches("Testowy[1-5]")&&owned&&id.equals(testParties.get(Integer.parseInt(name.substring(7)))))row.add(label("TEST",13,MUTED,true),BorderLayout.EAST);
             roster.add(row);
         }
         card.add(roster);card.add(Box.createVerticalStrut(8));
         JButton main=actionButton(owned?"Anuluj nabor":joined?"Opusc druzyne":full?"Brak miejsc":"Dolacz do druzyny",owned||joined?RED:GREEN,36);
         main.setEnabled(owned||joined||!full);main.addActionListener(e->submit(owned?"cancel":joined?"leave":"join",id,"",0));card.add(main);
-        if(owned&&config.partyFinderTestMode()){
-            int used=0;for(String party:testParties.values())if(id.equals(party))used++;
-            card.add(Box.createVerticalStrut(7));
-            JPanel test=vertical();test.setOpaque(true);test.setBackground(INSET);test.setBorder(BorderFactory.createEmptyBorder(6,5,6,5));
-            test.add(label("TRYB TESTOWY "+used+"/5",15,GOLD,true));test.add(Box.createVerticalStrut(4));
-            JButton add=actionButton("+ Testowy gracz",GREEN,34);add.setEnabled(used<5&&!full);add.addActionListener(e->submit("testJoin",id,"",0));test.add(add);
-            if(used>0){test.add(Box.createVerticalStrut(4));JButton remove=actionButton("- Usun jednego",RED,32);remove.addActionListener(e->submit("testLeave",id,"",0));test.add(remove);test.add(Box.createVerticalStrut(4));JButton reset=actionButton("Resetuj testowych",RED,25);reset.addActionListener(e->submit("testReset",id,"",0));test.add(reset);}
-            card.add(test);
-        }
         if(!owned&&!joined){
             card.add(Box.createVerticalStrut(5));
             if(isMuted(id))card.add(wrapped("Powiadomienia wyciszone",14,MUTED,false));
@@ -538,7 +445,7 @@ public class PartyFinderManager {
         if(status!=null)status.setText(now<noticeUntil?requestNotice:"Polaczono z miednica.site");
         JsonArray stable=parties.deepCopy();
         for(JsonElement e:stable)e.getAsJsonObject().remove("expires");
-        String snapshot=stable.toString()+new TreeMap<>(testParties)+config.partyFinderTestMode()+new TreeSet<>(hidden);
+        String snapshot=stable.toString()+new TreeSet<>(hidden);
         if(snapshot.equals(rendered))return;
         rendered=snapshot;
         int scroll=partyScroll==null?0:partyScroll.getVerticalScrollBar().getValue();

@@ -231,8 +231,6 @@ public interface MennicaRadioConfig extends Config
     @Range(min=5,max=3600)
     @ConfigItem(keyName="partyFinderReminderSeconds",name="Przypomnienia (sekundy)",description="Local clan chat reminder interval.",section=partyFinderSettings,position=1)
     default int partyFinderReminderSeconds(){return 20;}
-    @ConfigItem(keyName="partyFinderTestMode",name="Tryb testowy Party Finder",description="Creates a real test participant using an independent session.",section=partyFinderSettings,position=2)
-    default boolean partyFinderTestMode(){return false;}
 
     @ConfigSection(name="Clan Chat – filtrowanie",description="Lokalne filtrowanie wiadomości klanowych po nicku.",position=4)
     String clanChatFilterSettings="clanChatFilterSettings";

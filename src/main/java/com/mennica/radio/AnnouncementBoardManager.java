@@ -27,7 +27,6 @@ public class AnnouncementBoardManager {
     @Inject private OkHttpClient http;
     @Inject private Gson gson;
     @Inject private OverlayManager overlays;
-    @Inject private ClientToolbar toolbar;
     @Inject private SpriteManager sprites;
     @Inject private net.runelite.client.eventbus.EventBus eventBus;
     private QuestJournalSkin skin;
@@ -44,7 +43,6 @@ public class AnnouncementBoardManager {
     @Inject private net.runelite.client.input.KeyManager keyManager;
     private ScheduledExecutorService executor;
     private Overlay overlay;
-    private NavigationButton navigation;
     private net.runelite.client.input.MouseAdapter mouse;
     private net.runelite.client.input.MouseWheelListener wheel;
     private net.runelite.client.input.KeyListener keys;
@@ -101,14 +99,6 @@ public class AnnouncementBoardManager {
             public void keyTyped(KeyEvent e){}
         };
         mouseManager.registerMouseListener(mouse);mouseManager.registerMouseWheelListener(wheel);keyManager.registerKeyListener(keys);
-        SwingUtilities.invokeLater(()->{
-            if(!running)return;
-            BufferedImage icon=new BufferedImage(24,24,BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g=icon.createGraphics();g.setColor(PAPER);g.fillRect(4,2,16,20);g.setColor(INK);for(int y=7;y<20;y+=4)g.drawLine(7,y,17,y);g.dispose();
-            PluginPanel panel=new PluginPanel(){};
-            JButton button=new JButton("Otworz tablice ogloszen");button.addActionListener(e->load(true));panel.add(button);
-            navigation=NavigationButton.builder().tooltip("Tablica ogloszen").icon(icon).panel(panel).build();toolbar.addNavigation(navigation);
-        });
         executor.scheduleWithFixedDelay(()->clientThread.invoke(this::poll),2,5,TimeUnit.SECONDS);
     }
     static boolean shouldAutoOpen(boolean handled,boolean onceDaily,String day,String lastDay){
@@ -295,8 +285,7 @@ public class AnnouncementBoardManager {
                 g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
                 g.setFont(FontManager.getRunescapeSmallFont());
-                Rectangle launcher=new Rectangle(12,12,100,26);
-                if(!open){textButton(g,"Ogloszenia",launcher,()->load(true));return null;}
+                if(!open)return null;
                 Rectangle r=boardBounds();int x=r.x,y=r.y,w=r.width,h=r.height;
                 if(w<220||h<220)return null;
                 if(!skinReady||skin==null){
@@ -387,5 +376,5 @@ public class AnnouncementBoardManager {
         }
     }
     private String date(JsonObject e){String date=value(e,"start");try{return Instant.parse(date).atZone(ZONE).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"));}catch(Exception ignored){return date;}}
-    public void stop(){running=false;close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);SwingUtilities.invokeLater(()->{if(navigation!=null)toolbar.removeNavigation(navigation);});}
+    public void stop(){running=false;close();eventBus.unregister(this);if(executor!=null)executor.shutdownNow();if(overlay!=null)overlays.remove(overlay);if(mouse!=null)mouseManager.unregisterMouseListener(mouse);if(wheel!=null)mouseManager.unregisterMouseWheelListener(wheel);if(keys!=null)keyManager.unregisterKeyListener(keys);}
 }
