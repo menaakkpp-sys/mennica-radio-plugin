@@ -33,6 +33,10 @@ public class PartyFinderManager {
     private JPanel list;
     private JLabel status;
     private String token;
+    private volatile int world;
+    private volatile boolean wasLoggedIn;
+    private volatile String lastName;
+    private String rendered="";
     private String testToken;
     private final Map<Integer,String> testParties=new ConcurrentHashMap<>();
     private final Map<String,MessageNode> testMessages=new HashMap<>();
@@ -75,7 +79,7 @@ public class PartyFinderManager {
                         if(id==null || hidden.contains(id)) continue;
                         Rectangle b=w.getBounds();
                         int x=clip.x+clip.width-38;
-                        for(net.runelite.api.widgets.Widget channel:children) {if(channel!=null && channel.getText()!=null && net.runelite.client.util.Text.removeTags(channel.getText()).equals("[Polska]") && Math.abs(channel.getBounds().y-b.y)<3) {x=channel.getBounds().x;break;}}
+                        for(net.runelite.api.widgets.Widget channel:children) {if(channel!=null && channel.getText()!=null && net.runelite.client.util.Text.removeTags(channel.getText()).equalsIgnoreCase("[Polska]") && Math.abs(channel.getBounds().y-b.y)<3) {x=channel.getBounds().x;break;}}
                         if(x==clip.x+clip.width-38 && b.x+g.getFontMetrics().stringWidth(net.runelite.client.util.Text.removeTags(w.getText()))>=x) continue;
                         int y=b.y;
                         Rectangle yes=new Rectangle(x,y,17,15),no=new Rectangle(x+18,y,17,15);
@@ -117,7 +121,7 @@ public class PartyFinderManager {
             top.add(new JLabel("Maksymalna liczba graczy")); top.add(capacity);
             JButton create = new JButton("Rozpocznij rekrutacje");
             create.addActionListener(e -> submit("create","",activity.getText(),(Integer)capacity.getValue()));
-            top.add(create);
+            create.setBackground(new Color(56,107,64));create.setForeground(Color.WHITE);create.setPreferredSize(new Dimension(180,32));top.add(create);
             status = new JLabel("Wlacz Party Finder w ustawieniach");
             top.add(status); panel.add(top,BorderLayout.NORTH);
             list = new JPanel(); list.setLayout(new BoxLayout(list,BoxLayout.Y_AXIS));
@@ -141,8 +145,17 @@ public class PartyFinderManager {
     private void submit(String action,String id,String activity,int capacity) {
         if(!running || !config.partyFinderEnabled()) return;
         clientThread.invoke(() -> {
-            if(!running || client.getGameState()!=GameState.LOGGED_IN || client.getLocalPlayer()==null) return;
-            String name=client.getLocalPlayer().getName();
+            if(!running) return;
+            if(client.getGameState()!=GameState.LOGGED_IN || client.getLocalPlayer()==null) {
+                if(wasLoggedIn && client.getGameState()!=GameState.HOPPING && client.getGameState()!=GameState.LOADING) {
+                    wasLoggedIn=false;
+                    if(lastName!=null && executor!=null && !executor.isShutdown()) executor.execute(() -> request("cancel","","",0,lastName));
+                    active.clear();
+                }
+                return;
+            }
+            wasLoggedIn=true;world=client.getWorld();
+            String name=client.getLocalPlayer().getName();lastName=name;
             if(name==null || executor==null || executor.isShutdown()) return;
             executor.execute(() -> request(action,id,activity,capacity,name));
         });
@@ -158,7 +171,7 @@ public class PartyFinderManager {
         }
         String session=test?java.util.UUID.nameUUIDFromBytes((testToken+":"+slot).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-","")+testToken.substring(0,12):token;
         body.addProperty("token",session); body.addProperty("action",action.equals("testJoin")?"join":action.equals("testLeave")?"leave":action);
-        body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",test?"Testowy"+slot:name);
+        body.addProperty("world",world);body.addProperty("id",id); body.addProperty("activity",activity); body.addProperty("capacity",capacity); body.addProperty("name",test?"Testowy"+slot:name);
         Request req=new Request.Builder().url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
         try(Response response=http.newCall(req).execute()) {
             if(!running) return;
@@ -173,8 +186,7 @@ public class PartyFinderManager {
     }
     private void showStatus(String s) {SwingUtilities.invokeLater(() -> {if(status!=null) status.setText(s);});}
     private String line(JsonObject p) {
-        StringJoiner names=new StringJoiner(", "); for(JsonElement n:p.getAsJsonArray("members")) names.add(n.getAsString());
-        return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+". ["+names+" "+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
+        return p.get("organizer").getAsString()+" organizuje ekipe na "+p.get("activity").getAsString()+" ["+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()+"]";
     }
     private void announce(JsonArray parties) {
         if(client.getGameState()!=GameState.LOGGED_IN) return;
@@ -219,18 +231,20 @@ public class PartyFinderManager {
     private void hide(String id) {clientThread.invoke(() -> {hidden.add(id); MessageNode n=id.startsWith("test:")?testMessages.remove(id.substring(5)):messages.remove(id); if(n!=null && Objects.equals(n.getValue(),id.startsWith("test:")?testPrevious.get(id.substring(5)):previous.get(id))) {n.setValue("");n.setRuneLiteFormatMessage(null);client.refreshChat();}});}
     private void render(JsonArray parties) {
         if(list==null) return;
+        String snapshot=parties.toString().replaceAll("\\\"expires\\\":\\d+","");
+        if(snapshot.equals(rendered))return;rendered=snapshot;
         status.setText("Aktywne druzyny: "+parties.size()); list.removeAll();
         for(JsonElement element:parties) {
             JsonObject p=element.getAsJsonObject(); String id=p.get("id").getAsString();
-            JPanel card=new JPanel(new GridLayout(0,1,0,5)); card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,new Color(80,80,80)),BorderFactory.createEmptyBorder(10,8,10,8))); JLabel heading=new JLabel(p.get("activity").getAsString());heading.setFont(heading.getFont().deriveFont(Font.BOLD,15f));card.add(heading);card.add(new JLabel("Lider: "+p.get("organizer").getAsString()+" | "+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()));
+            JPanel card=new JPanel(new GridLayout(0,1,0,5)); card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,new Color(80,80,80)),BorderFactory.createEmptyBorder(10,8,10,8))); JPanel header=new JPanel(new BorderLayout(4,0));header.setOpaque(false);JLabel heading=new JLabel(p.get("activity").getAsString());heading.setFont(heading.getFont().deriveFont(Font.BOLD,15f));header.add(heading,BorderLayout.CENTER);JLabel worldLabel=new JLabel("WORLD "+(p.has("world")&&!p.get("world").isJsonNull()?p.get("world").getAsString():"?"));worldLabel.setForeground(new Color(233,162,59));worldLabel.setFont(worldLabel.getFont().deriveFont(10f));header.add(worldLabel,BorderLayout.EAST);card.add(header);card.add(new JLabel("Lider: "+p.get("organizer").getAsString()+" | "+p.getAsJsonArray("members").size()+"/"+p.get("capacity").getAsInt()));
             StringJoiner names=new StringJoiner(", "); for(JsonElement n:p.getAsJsonArray("members")) names.add(n.getAsString());
             for(JsonElement n:p.getAsJsonArray("members")) card.add(new JLabel("  "+n.getAsString()));
             boolean owned=p.get("owned").getAsBoolean(),joined=p.get("joined").getAsBoolean();
             JButton action=new JButton(owned?"Anuluj":joined?"Opusc":"\u2713 Dolacz");
             action.setEnabled(owned||joined||p.getAsJsonArray("members").size()<p.get("capacity").getAsInt());
-            action.addActionListener(e -> submit(owned?"cancel":joined?"leave":"join",id,"",0)); card.add(action);
+            action.addActionListener(e -> submit(owned?"cancel":joined?"leave":"join",id,"",0)); action.setBackground(owned||joined?new Color(104,51,51):new Color(56,107,64));action.setForeground(Color.WHITE);card.add(action);
             if(owned && testParties.containsValue(id)) {JButton leaveTest=new JButton("Usun testowego gracza");leaveTest.addActionListener(e -> submit("testLeave",id,"",0));card.add(leaveTest);}
-            JButton hide=new JButton("\u2717 Ukryj przypomnienia"); hide.addActionListener(e -> hide(id)); card.add(hide); list.add(card);
+            JButton hide=new JButton("\u2717 Ukryj przypomnienia"); hide.addActionListener(e -> hide(id)); card.add(hide); card.setBackground(new Color(43,43,43));card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height+12));list.add(card);list.add(Box.createVerticalStrut(8));
         }
         list.revalidate(); list.repaint();
     }
