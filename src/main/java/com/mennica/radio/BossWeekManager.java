@@ -4,17 +4,12 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
-import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
-import net.runelite.api.clan.ClanMember;
-import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.client.config.ConfigManager;
 import okhttp3.Call;
@@ -28,7 +23,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Sends only the local player's cumulative KC from official game messages.
- * Reporting is opt-in and gated by an active paired session and live clan membership.
+ * Reporting is opt-in and gated by an active paired session.
  */
 final class BossWeekManager
 {
@@ -48,15 +43,10 @@ final class BossWeekManager
     private OkHttpClient serviceHttp;
     private boolean running;
     private boolean requestInFlight;
-    private boolean rosterSyncInFlight;
-    private long nextLoginSyncAttemptAt;
-    private boolean wasLoggedIn;
 
     synchronized void start()
     {
         serviceHttp = MennicaNetwork.client(injectedHttpClient);
-        nextLoginSyncAttemptAt = 0L;
-        wasLoggedIn = false;
         running = true;
     }
 
@@ -65,7 +55,6 @@ final class BossWeekManager
         running = false;
         pending.clear();
         requestInFlight = false;
-        rosterSyncInFlight = false;
         if (serviceHttp != null)
         {
             MennicaNetwork.cancelCalls(serviceHttp, this);
@@ -73,96 +62,6 @@ final class BossWeekManager
         }
     }
 
-    void onGameTick()
-    {
-        boolean loggedIn = client.getGameState() == net.runelite.api.GameState.LOGGED_IN
-            && client.getLocalPlayer() != null;
-        long now = System.currentTimeMillis();
-        synchronized (this)
-        {
-            if (!running || serviceHttp == null) return;
-            if (!loggedIn)
-            {
-                wasLoggedIn = false;
-                nextLoginSyncAttemptAt = 0L;
-                return;
-            }
-            if (wasLoggedIn || requestInFlight || rosterSyncInFlight || !pending.isEmpty()
-                || now < nextLoginSyncAttemptAt
-                || !config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
-            {
-                return;
-            }
-            rosterSyncInFlight = true;
-            nextLoginSyncAttemptAt = now + 30000L;
-        }
-
-        String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
-        String nick = client.getLocalPlayer().getName();
-        List<String> members = getMennicaMembers(nick);
-        if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
-            || nick == null || nick.trim().isEmpty() || members == null)
-        {
-            finishRosterSync(false);
-            return;
-        }
-
-        synchronized (this)
-        {
-            if (!running || serviceHttp == null)
-            {
-                rosterSyncInFlight = false;
-                return;
-            }
-            wasLoggedIn = true;
-            Request request = MennicaNetwork.request(this)
-                .url(MennicaNetwork.BASE + "/api/boss-week/session")
-                .header("Content-Type", "application/json")
-                .post(RequestBody.create(JSON, gson.toJson(sessionPayload(token, nick.trim(), members))))
-                .build();
-            serviceHttp.newCall(request).enqueue(new okhttp3.Callback()
-            {
-                @Override
-                public void onFailure(Call call, IOException exception)
-                {
-                    log.debug("Boss week roster sync failed", exception);
-                    finishRosterSync(false);
-                }
-
-                @Override
-                public void onResponse(Call call, Response response) throws IOException
-                {
-                    boolean successful = false;
-                    try (Response closeable = response)
-                    {
-                        successful = closeable.isSuccessful();
-                        if (!successful)
-                        {
-                            log.debug("Boss week roster sync rejected with HTTP {}", closeable.code());
-                        }
-                    }
-                    finally
-                    {
-                        finishRosterSync(successful);
-                    }
-                }
-            });
-        }
-    }
-
-    private void finishRosterSync(boolean successful)
-    {
-        synchronized (this)
-        {
-            rosterSyncInFlight = false;
-            if (!successful)
-            {
-                wasLoggedIn = false;
-                nextLoginSyncAttemptAt = System.currentTimeMillis() + 30000L;
-            }
-            drain();
-        }
-    }
     void onChatMessage(ChatMessage event)
     {
         if (event == null || event.getType() != ChatMessageType.GAMEMESSAGE
@@ -176,7 +75,6 @@ final class BossWeekManager
         Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).trim());
         if (!matcher.matches()) return;
         String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
-        if (!isMennicaMember(nick)) return;
 
         int kc;
         try
@@ -209,61 +107,17 @@ final class BossWeekManager
         }
     }
 
-    private boolean isMennicaMember(String nick)
-    {
-        ClanSettings settings = client.getClanSettings();
-        return settings != null && settings.getName() != null
-            && "mennica".equals(settings.getName().trim().toLowerCase(Locale.ROOT))
-            && nick != null && settings.findMember(nick) != null;
-    }
-
-    private List<String> getMennicaMembers(String nick)
-    {
-        if (!isMennicaMember(nick)) return null;
-        ClanSettings settings = client.getClanSettings();
-        List<ClanMember> clanMembers = settings.getMembers();
-        if (clanMembers == null || clanMembers.isEmpty() || clanMembers.size() > 500)
-        {
-            return null;
-        }
-
-        List<String> members = new ArrayList<>(clanMembers.size());
-        boolean localPlayerIncluded = false;
-        for (ClanMember member : clanMembers)
-        {
-            if (member == null || member.getName() == null) return null;
-            String name = member.getName().trim();
-            if (!name.matches("[A-Za-z0-9 _-]{1,12}")) return null;
-            members.add(name);
-            if (name.equalsIgnoreCase(nick.trim())) localPlayerIncluded = true;
-        }
-        return localPlayerIncluded ? members : null;
-    }
-
-    private JsonObject sessionPayload(String token, String nick, List<String> members)
-    {
-        JsonObject session = new JsonObject();
-        session.addProperty("token", token);
-        session.addProperty("player", nick);
-        session.addProperty("clan", "Mennica");
-        session.addProperty("member", true);
-        session.add("members", gson.toJsonTree(members));
-        return session;
-    }
-
     private JsonObject statusPayload(String token, String nick)
     {
         JsonObject session = new JsonObject();
         session.addProperty("token", token);
         session.addProperty("player", nick);
-        session.addProperty("clan", "Mennica");
-        session.addProperty("member", true);
         return session;
     }
 
     private synchronized void drain()
     {
-        if (!running || requestInFlight || rosterSyncInFlight || pending.isEmpty()) return;
+        if (!running || requestInFlight || pending.isEmpty()) return;
         requestInFlight = true;
         KillEvent kill = pending.peekFirst();
         if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
@@ -323,8 +177,6 @@ final class BossWeekManager
                 JsonObject body = new JsonObject();
                 body.addProperty("token", kill.token);
                 body.addProperty("player", kill.player);
-                body.addProperty("clan", "Mennica");
-                body.addProperty("member", true);
                 body.addProperty("contest", round.get("id").getAsString());
                 body.addProperty("boss", kill.boss);
                 body.addProperty("kc", kill.kc);

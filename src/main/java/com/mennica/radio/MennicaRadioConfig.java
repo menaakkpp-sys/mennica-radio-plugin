@@ -347,8 +347,8 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(
         keyName = "bossWeekTrackingEnabled",
         name = "Zliczaj moj KC w Bossie tygodnia",
-        description = "Wysyła nick, listę nicków z ustawień klanu Mennica, bossa, osobiste KC i czas zabójstwa do konkursu. Skład jest automatycznie nadpisywany na stronie.",
-        warning = "Do serwera Mennicy wysyłane są Twój nick, lista członków klanu Mennica, boss, killcount i czas zdarzenia. Wymaga połączenia z zewnętrznym serwerem.",
+        description = "Wysyła nick sparowanej postaci, bossa, osobiste KC i czas zabójstwa do konkursu.",
+        warning = "Do serwera Mennicy wysyłane są Twój nick, boss, killcount i czas zdarzenia. Wymaga połączenia z zewnętrznym serwerem.",
         section = radioSettings,
         position = 14
     )
