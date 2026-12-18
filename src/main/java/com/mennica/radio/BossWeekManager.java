@@ -42,6 +42,32 @@ final class BossWeekManager
     private final Deque<KillEvent> pending = new ArrayDeque<>();
     private OkHttpClient serviceHttp;
     private boolean running;
+    private volatile String diagnostic = "Oczekiwanie na komunikat z gry.";
+
+    String getDiagnostic()
+    {
+        return diagnostic;
+    }
+
+    void expectDiagnosticMessage()
+    {
+        diagnostic = "Wygenerowano test. Oczekiwanie na zdarzenie czatu.";
+    }
+
+    private String rejection(int code, String body)
+    {
+        try
+        {
+            JsonObject response = gson.fromJson(body, JsonObject.class);
+            if (response != null && response.has("error") && response.get("error").isJsonPrimitive())
+                return "HTTP " + code + " • " + response.get("error").getAsString();
+        }
+        catch (RuntimeException ignored)
+        {
+            // The server may return a non-JSON error page.
+        }
+        return "HTTP " + code;
+    }
     private boolean requestInFlight;
 
     synchronized void start()
@@ -64,8 +90,7 @@ final class BossWeekManager
 
     void onChatMessage(ChatMessage event)
     {
-        if (event == null || event.getType() != ChatMessageType.GAMEMESSAGE
-            || !config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
+        if (event == null || event.getType() != ChatMessageType.GAMEMESSAGE)
         {
             return;
         }
@@ -73,7 +98,17 @@ final class BossWeekManager
         String message = event.getMessage();
         if (message == null) return;
         Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).trim());
-        if (!matcher.matches()) return;
+        if (!matcher.matches())
+        {
+            if (message.toLowerCase(java.util.Locale.ROOT).contains("kill count"))
+                diagnostic = "Odebrano komunikat KC, ale format lub boss nie pasuje.";
+            return;
+        }
+        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
+        {
+            diagnostic = "Rozpoznano KC. Włącz radio, połączenie ze stroną i zliczanie KC.";
+            return;
+        }
         String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
 
         int kc;
@@ -85,19 +120,29 @@ final class BossWeekManager
         {
             return;
         }
-        if (kc < 1) return;
+        if (kc < 1)
+        {
+            diagnostic = "Odebrano komunikat z nieprawidłowym KC.";
+            return;
+        }
 
         String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
         if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
             || nick == null || nick.trim().isEmpty())
         {
+            diagnostic = "Rozpoznano KC. Brak parowania lub nicku zalogowanej postaci.";
             return;
         }
 
+        diagnostic = matcher.group(1) + " KC " + kc + " • oczekuje na wysłanie";
         KillEvent kill = new KillEvent(token, nick.trim(), matcher.group(1), kc, System.currentTimeMillis());
         synchronized (this)
         {
-            if (!running || pending.size() >= MAX_PENDING) return;
+            if (!running || pending.size() >= MAX_PENDING)
+            {
+                diagnostic = "Rozpoznano KC. Wysyłka zatrzymana lub kolejka pełna.";
+                return;
+            }
             for (KillEvent queued : pending)
             {
                 if (queued.sameKill(kill)) return;
@@ -126,6 +171,7 @@ final class BossWeekManager
             return;
         }
 
+        diagnostic = kill.boss + " • sprawdzam parowanie i rundę";
         JsonObject session = statusPayload(kill.token, kill.player);
         Request request = MennicaNetwork.request(this)
             .url(MennicaNetwork.BASE + "/api/boss-week/session")
@@ -138,6 +184,7 @@ final class BossWeekManager
             @Override
             public void onFailure(Call call, IOException exception)
             {
+                diagnostic = "Sesja • błąd połączenia ze stroną";
                 log.debug("Boss week status request failed", exception);
                 finish(kill);
             }
@@ -151,14 +198,16 @@ final class BossWeekManager
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         String detail = closeable.body() == null ? "" : closeable.body().string();
+                        diagnostic = "Sesja • " + rejection(closeable.code(), detail);
                         log.debug("Boss week session rejected with HTTP {}: {}", closeable.code(), detail);
                         finish(kill);
                         return;
                     }
                     payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
                 }
-                catch (RuntimeException exception)
+                catch (IOException | RuntimeException exception)
                 {
+                    diagnostic = "Sesja • nie można odczytać odpowiedzi strony";
                     log.debug("Could not parse boss week status", exception);
                     finish(kill);
                     return;
@@ -170,10 +219,12 @@ final class BossWeekManager
                     || !round.has("id") || !round.has("goals") || !round.get("goals").isJsonObject()
                     || !round.getAsJsonObject("goals").has(kill.boss))
                 {
+                    diagnostic = kill.boss + " • brak aktywnej rundy dla tego bossa";
                     finish(kill);
                     return;
                 }
 
+                diagnostic = kill.boss + " • wysyłam KC " + kill.kc;
                 JsonObject body = new JsonObject();
                 body.addProperty("token", kill.token);
                 body.addProperty("player", kill.player);
@@ -201,6 +252,7 @@ final class BossWeekManager
                     @Override
                     public void onFailure(Call call, IOException exception)
                     {
+                        diagnostic = "Zapis KC • błąd połączenia ze stroną";
                         log.debug("Boss week KC submission failed", exception);
                         finish(kill);
                     }
@@ -213,6 +265,7 @@ final class BossWeekManager
                             String detail = closeable.body() == null ? "" : closeable.body().string();
                             if (!closeable.isSuccessful())
                             {
+                                diagnostic = "Zapis KC • " + rejection(closeable.code(), detail);
                                 log.debug("Boss week KC rejected with HTTP {}: {}", closeable.code(), detail);
                             }
                             else
@@ -220,8 +273,14 @@ final class BossWeekManager
                                 JsonObject result = gson.fromJson(detail, JsonObject.class);
                                 boolean credited = result != null && result.has("credited")
                                     && result.get("credited").getAsBoolean();
+                                diagnostic = kill.boss + (credited ? " • zaliczono +1"
+                                    : " • serwer nie dodał punktu (credited=false)");
                                 log.debug("Boss week KC response for {} {}: credited={}", kill.player, kill.boss, credited);
                             }
+                        }
+                        catch (IOException | RuntimeException exception)
+                        {
+                            diagnostic = "Zapis KC • nie można odczytać odpowiedzi strony";
                         }
                         finally
                         {

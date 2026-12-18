@@ -558,6 +558,7 @@ public class MennicaRadioPlugin extends Plugin
         String[] bosses = {"Scurrius", "Zulrah", "Vorkath"};
         String boss = bosses[secureRandom.nextInt(bosses.length)];
         String message = "Your " + boss + " kill count is: " + (++diagnosticBossKillCount) + ".";
+        bossWeekManager.expectDiagnosticMessage();
         log.info("Generated synthetic Boss week KC message: {}", message);
         client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, "");
     }
@@ -700,7 +701,7 @@ public class MennicaRadioPlugin extends Plugin
             Rectangle bounds = getBounds();
             int width = Math.max(300, bounds.width);
             int rowHeight = 40;
-            int height = 150 + Math.max(1, entries.size()) * rowHeight + 8;
+            int height = 180 + Math.max(1, entries.size()) * rowHeight + 8;
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(new Color(18, 15, 12, 225));
             g.fillRoundRect(0, 0, width, height, 8, 8);
@@ -731,14 +732,28 @@ public class MennicaRadioPlugin extends Plugin
             }
             g.setFont(g.getFont().deriveFont(java.awt.Font.PLAIN, 11F));
 
+            g.setColor(new Color(255, 205, 125));
+            String status = "Boss KC: " + bossWeekManager.getDiagnostic();
+            FontMetrics statusMetrics = g.getFontMetrics();
+            int split = status.length();
+            while (split > 0 && statusMetrics.stringWidth(status.substring(0, split)) > width - 20) split--;
+            g.drawString(status.substring(0, split), 10, 151);
+            if (split < status.length())
+            {
+                String rest = status.substring(split).trim();
+                while (rest.length() > 3 && statusMetrics.stringWidth(rest + "...") > width - 20)
+                    rest = rest.substring(0, rest.length() - 1);
+                g.drawString(rest.length() < status.substring(split).trim().length() ? rest + "..." : rest, 10, 165);
+            }
+
             if (entries.isEmpty())
             {
                 g.setColor(Color.LIGHT_GRAY);
-                g.drawString("Waiting for system Clan chat messages...", 10, 157);
+                g.drawString("Waiting for system Clan chat messages...", 10, 187);
             }
             else
             {
-                int y = 157;
+                int y = 187;
                 for (String entry : entries)
                 {
                     g.setColor(entry.contains("[YOUR DROP]")
