@@ -37,7 +37,6 @@ final class BossWeekManager
         "(?i)^Your (Scurrius|Zulrah|Vorkath) kill count is:\\s*([0-9][0-9,]*)\\.?$");
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final int MAX_PENDING = 32;
-    private static final long ROSTER_SYNC_INTERVAL_MS = 5 * 60 * 1000L;
 
     @Inject private Client client;
     @Inject private MennicaRadioConfig config;
@@ -50,12 +49,14 @@ final class BossWeekManager
     private boolean running;
     private boolean requestInFlight;
     private boolean rosterSyncInFlight;
-    private long nextRosterSyncAt;
+    private long nextLoginSyncAttemptAt;
+    private boolean wasLoggedIn;
 
     synchronized void start()
     {
         serviceHttp = MennicaNetwork.client(injectedHttpClient);
-        nextRosterSyncAt = 0L;
+        nextLoginSyncAttemptAt = 0L;
+        wasLoggedIn = false;
         running = true;
     }
 
@@ -74,39 +75,46 @@ final class BossWeekManager
 
     void onGameTick()
     {
-        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
-        {
-            return;
-        }
-
+        boolean loggedIn = client.getGameState() == net.runelite.api.GameState.LOGGED_IN
+            && client.getLocalPlayer() != null;
         long now = System.currentTimeMillis();
         synchronized (this)
         {
-            if (!running || serviceHttp == null || requestInFlight || rosterSyncInFlight
-                || !pending.isEmpty() || now < nextRosterSyncAt)
+            if (!running || serviceHttp == null) return;
+            if (!loggedIn)
             {
+                wasLoggedIn = false;
+                nextLoginSyncAttemptAt = 0L;
                 return;
             }
-        }
-
-        String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
-        String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
-        List<String> members = getMennicaMembers(nick);
-        if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
-            || nick == null || nick.trim().isEmpty() || members == null)
-        {
-            return;
-        }
-
-        synchronized (this)
-        {
-            if (!running || serviceHttp == null || requestInFlight || rosterSyncInFlight
-                || !pending.isEmpty() || now < nextRosterSyncAt)
+            if (wasLoggedIn || requestInFlight || rosterSyncInFlight || !pending.isEmpty()
+                || now < nextLoginSyncAttemptAt
+                || !config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
             {
                 return;
             }
             rosterSyncInFlight = true;
-            nextRosterSyncAt = now + ROSTER_SYNC_INTERVAL_MS;
+            nextLoginSyncAttemptAt = now + 30000L;
+        }
+
+        String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
+        String nick = client.getLocalPlayer().getName();
+        List<String> members = getMennicaMembers(nick);
+        if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
+            || nick == null || nick.trim().isEmpty() || members == null)
+        {
+            finishRosterSync(false);
+            return;
+        }
+
+        synchronized (this)
+        {
+            if (!running || serviceHttp == null)
+            {
+                rosterSyncInFlight = false;
+                return;
+            }
+            wasLoggedIn = true;
             Request request = MennicaNetwork.request(this)
                 .url(MennicaNetwork.BASE + "/api/boss-week/session")
                 .header("Content-Type", "application/json")
@@ -118,37 +126,43 @@ final class BossWeekManager
                 public void onFailure(Call call, IOException exception)
                 {
                     log.debug("Boss week roster sync failed", exception);
-                    finishRosterSync();
+                    finishRosterSync(false);
                 }
 
                 @Override
                 public void onResponse(Call call, Response response) throws IOException
                 {
+                    boolean successful;
                     try (Response closeable = response)
                     {
-                        if (!closeable.isSuccessful())
+                        successful = closeable.isSuccessful();
+                        if (!successful)
                         {
                             log.debug("Boss week roster sync rejected with HTTP {}", closeable.code());
                         }
                     }
                     finally
                     {
-                        finishRosterSync();
+                        finishRosterSync(successful);
                     }
                 }
             });
         }
     }
 
-    private void finishRosterSync()
+    private void finishRosterSync(boolean successful)
     {
         synchronized (this)
         {
             rosterSyncInFlight = false;
+            if (!successful)
+            {
+                wasLoggedIn = false;
+                nextLoginSyncAttemptAt = System.currentTimeMillis() + 30000L;
+            }
             drain();
         }
     }
-
     void onChatMessage(ChatMessage event)
     {
         if (event == null || event.getType() != ChatMessageType.GAMEMESSAGE
