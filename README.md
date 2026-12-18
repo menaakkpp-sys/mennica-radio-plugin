@@ -22,3 +22,6 @@ The diagnostic generator remains in the developer branch, not in this release ca
 - [Plugin Hub review notes](PLUGIN_HUB_REVIEW.md)
 
  BSD 2-Clause; see THIRD_PARTY_NOTICES.md.
+
+## Next release (feature/clan-rank-sync)
+Optional full clan names/ranks synchronization once per login. Requires explicit consent and admin-approved trusted pairing. [Roster sync documentation](docs/CLAN-ROSTER-SYNC.md). Pending Hub submission is not changed by this branch.

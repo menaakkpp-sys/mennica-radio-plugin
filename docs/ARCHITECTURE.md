@@ -118,3 +118,6 @@ QuestJournalSkin reads journal definitions from the installed game cache, suppor
 - Do not call game action APIs to implement recruitment, radio or notifications.
 - Review the upstream requirements and existing Hub warning before a release. See ../PLUGIN_HUB_REVIEW.md and ../PRIVACY.md.
 - Existing build workflow uses Java 11 and Gradle 8.7. It creates mennica-radio.jar. The development launcher is not the Hub entry point.
+
+## Next-release roster synchronization
+ClanRosterSync is a separate, once-per-login client-thread snapshot component. No new timers or game actions. See [CLAN-ROSTER-SYNC.md](CLAN-ROSTER-SYNC.md) for owner authorization, lifecycle, request contract and release boundary.

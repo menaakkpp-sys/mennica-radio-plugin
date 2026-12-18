@@ -32,3 +32,6 @@ Włącz tablicę w ustawieniach. Otwórz Clan → Settings → Events → PPM �
 ## Prywatność i pomoc
 
 Funkcje sieciowe łączą się z miednica.site, serwerem niezależnym od RuneLite. Szczegóły danych: ../PRIVACY.md. Odznaczenie funkcji zatrzymuje jej dalsze użycie zgodnie z jej logiką, lecz nie usuwa wcześniej opublikowanych dropów i obrazów. Nie publikuj tokenów parowania ani danych logowania w zgłoszeniach. Dokumentacja deweloperska: ARCHITECTURE.md, CONFIGURATION.md i NETWORK.md.
+
+## Rangi klanu — następne wydanie
+Włącz „Synchronizuj nicki i rangi klanu” tylko na zaufanym kliencie RuneLite. Administrator strony musi zaakceptować dodatkową zgodę przy parowaniu. Jeśli plugin już był sparowany, rozłącz i sparuj ponownie jako administrator strony. Przy następnym logowaniu plugin jednorazowo przekaże nicki i rangi członków klanu Polska. Nie śledzi światów ani statusów online. Po odświeżeniu miednica.site rangi będą widoczne na pasku i przy nickach. Nie włączaj funkcji bez zgody na publikację listy.

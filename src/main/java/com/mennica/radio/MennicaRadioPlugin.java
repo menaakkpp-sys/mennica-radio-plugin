@@ -93,6 +93,7 @@ public class MennicaRadioPlugin extends Plugin
     private OkHttpClient serviceHttp;
     @Inject private Gson gson;
     @Inject private ClanAchievementManager clanAchievementManager;
+    @Inject private ClanRosterSync clanRosterSync;
     @Inject private PartyFinderManager partyFinderManager;
     @Inject private AnnouncementBoardManager announcementBoardManager;
     @Inject private ClanChatFilterManager clanChatFilterManager;
@@ -150,6 +151,7 @@ public class MennicaRadioPlugin extends Plugin
         trackOverlay = new TrackOverlay();
         overlayManager.add(trackOverlay);
         clanAchievementManager.startUp();
+        clanRosterSync.start();
         partyFinderManager.start();
         announcementBoardManager.start();
         clanChatFilterManager.start();
@@ -257,6 +259,7 @@ public class MennicaRadioPlugin extends Plugin
         clanChatFilterManager.stop();
         announcementBoardManager.stop();
         partyFinderManager.stop();
+        clanRosterSync.stop();
         clanAchievementManager.shutDown();
         if (scheduler != null)
         {
@@ -314,6 +317,10 @@ public class MennicaRadioPlugin extends Plugin
         {
             return;
         }
+
+        // Cancel only roster-owned HTTP work when consent or pairing is withdrawn.
+        if (("clanRosterSyncEnabled".equals(event.getKey()) && !config.clanRosterSyncEnabled())
+            || ("connectToWebsite".equals(event.getKey()) && !config.connectToWebsite())) clanRosterSync.cancel();
 
         if ("clanAchievementsEnabled".equals(event.getKey()) || "dropShareButtonEnabled".equals(event.getKey()) || "achievementClanName".equals(event.getKey()))
         {
@@ -416,6 +423,13 @@ public class MennicaRadioPlugin extends Plugin
     public void onGameTick(net.runelite.api.events.GameTick event)
     {
         updateRadioPlayerNick();
+        clanRosterSync.tick(pairingToken);
+    }
+
+    @Subscribe
+    public void onGameStateChanged(net.runelite.api.events.GameStateChanged event)
+    {
+        clanRosterSync.onState(event.getGameState());
     }
 
     private void updateRadioPlayerNick()

@@ -18,3 +18,6 @@ Remaining: manual reviewer approval for clan-wide system achievement export, org
 ## Maintenance pass
 
 Expanded compact Java classes, added class and method responsibility comments, extracted radio startup helpers, and reused one restricted HTTP client per module lifecycle. See docs/ARCHITECTURE.md, docs/CONFIGURATION.md, docs/NETWORK.md and docs/INSTRUKCJA-PL.md. No polling schedules, visible layouts or supported feature categories were intentionally changed. No claim of independent runtime verification.
+
+## Next-release branch only: clan roster
+Separate opt-in, administrator-approved paired reporter submits complete primary Polska clan names and titles once after login. No world/status/activity fields. New data scope requires separate disclosure and review; the current pending Hub revision does not include this feature. See docs/CLAN-ROSTER-SYNC.md.

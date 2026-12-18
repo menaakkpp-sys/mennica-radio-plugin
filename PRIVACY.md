@@ -13,3 +13,6 @@ All service requests start at https://miednica.site. The server receives IP addr
 | Clan Chat filter | Local configuration only, no network export. |
 
 Unchecking pairing disables local SKIP and reporting immediately; server revocation retries if unavailable. Previously published achievements and screenshots are not removed automatically. Server retention/deletion and access controls require separate operator confirmation. Contact repository issues for privacy questions without sharing private tokens. No RuneScape login credentials are requested or sent.
+
+## Next release candidate (feature/clan-rank-sync)
+Separately opt-in roster sync publishes the Polska clan's full list of character names and clan titles to miednica.site, once per game login. Existing pairing token authenticates an explicitly admin-approved recorder. No online status, worlds, activity or join dates are sent. The last accepted list remains displayed until replaced; withdrawal prevents further reporting, not previously published names. Additional Plugin Hub disclosure/review is required before releasing this branch.

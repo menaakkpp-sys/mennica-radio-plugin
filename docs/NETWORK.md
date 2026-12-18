@@ -31,3 +31,6 @@ Radio tracks feed cursors separately. In-flight flags prevent overlapping radio 
 Responses are untrusted: the code checks response status and expected fields in many paths, but this is not a complete schema validation audit. The backend is a distinct security boundary. Server-side authorization, rate limiting, retention, token revocation races, screenshot access and roster visibility need separate review before publication.
 
 Never log secret-bearing payloads. Do not bypass the fixed origin or redirect policy. See ../PRIVACY.md for disclosure; no credentials for the game itself are requested.
+
+### Next release: roster
+POST /api/clan/roster — only after opt-in and two identical full clan settings snapshots, once per login. Existing pairing token in Authorization header; only names/rank titles in body. Admin-approved reporter grant on server. No periodic traffic. See CLAN-ROSTER-SYNC.md.

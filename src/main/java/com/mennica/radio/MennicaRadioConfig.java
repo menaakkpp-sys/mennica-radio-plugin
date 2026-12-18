@@ -337,4 +337,17 @@ public interface MennicaRadioConfig extends Config
     {
         return true;
     }
+
+    @ConfigSection(name = "Clan roster", description = "One-time clan rank synchronization on login", position = 5)
+    String clanRosterSettings = "clanRosterSettings";
+
+    @ConfigItem(keyName = "clanRosterSyncEnabled", name = "Synchronizuj nicki i rangi klanu",
+        description = "Once per game login, send the complete Polska clan roster (names and titles only). Requires website pairing explicitly approved by a site administrator.",
+        warning = "This feature sends clan members' character names and ranks to miednica.site, where they are displayed publicly. No worlds, online status or activity data is sent.",
+        section = clanRosterSettings, position = 0)
+    default boolean clanRosterSyncEnabled()
+    {
+        return false;
+    }
+
 }

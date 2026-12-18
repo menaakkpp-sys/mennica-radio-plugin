@@ -80,3 +80,6 @@ Reporting also requires a pairing token and the current clan name to match. Veri
 | announcementBoardLastDay | Daily-display tracking |
 
 Do not print secrets in logs or GitHub issues. The color migration maps the older value Teczowy to Kolorowy. Current privacy details are in ../PRIVACY.md.
+
+### Clan roster (next release)
+`clanRosterSyncEnabled`: default false. Explicit opt-in; primary Polska clan names and titles only, once per login. Requires website pairing with separate administrator approval. See CLAN-ROSTER-SYNC.md.

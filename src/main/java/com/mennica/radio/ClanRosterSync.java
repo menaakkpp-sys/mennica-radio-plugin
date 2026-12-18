@@ -1,0 +1,177 @@
+package com.mennica.radio;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import javax.inject.Inject;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.clan.ClanID;
+import net.runelite.api.clan.ClanMember;
+import net.runelite.api.clan.ClanRank;
+import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.clan.ClanTitle;
+import okhttp3.Call;
+import okhttp3.Callback;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Opt-in, once-per-login snapshot of the primary Polska clan's COMPLETE roster.
+ * Read only ClanSettings (includes offline members), never ClanChannel presence.
+ * Client-thread state only; HTTP runs asynchronously and uses its own owner tag.
+ */
+final class ClanRosterSync
+{
+    private static final Logger LOG = LoggerFactory.getLogger(ClanRosterSync.class);
+    private static final MediaType JSON = MediaType.parse("application/json");
+    private static final String CLAN = "Polska";
+    private static final int MAX_WAIT_TICKS = 50;
+    @Inject private Client client;
+    @Inject private MennicaRadioConfig config;
+    @Inject private OkHttpClient http;
+    private OkHttpClient serviceHttp;
+    private boolean running;
+    private boolean finished;
+    private int attempts;
+    private String previous;
+
+    @Inject ClanRosterSync() {}
+
+    void start()
+    {
+        serviceHttp = MennicaNetwork.client(http);
+        running = true;
+        resetLogin();
+    }
+
+    void stop()
+    {
+        running = false;
+        cancel();
+        resetLogin();
+    }
+
+    void cancel()
+    {
+        MennicaNetwork.cancelCalls(http, this);
+    }
+
+    private void resetLogin()
+    {
+        finished = false;
+        attempts = 0;
+        previous = null;
+    }
+
+    void onState(GameState state)
+    {
+        // World hops and LOADING are not new login sessions.
+        if (state == GameState.LOGIN_SCREEN || state == GameState.LOGIN_SCREEN_AUTHENTICATOR)
+        {
+            cancel();
+            resetLogin();
+        }
+    }
+
+    void tick(String token)
+    {
+        if (!running || finished || !config.clanRosterSyncEnabled() || !config.connectToWebsite()
+            || token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
+            || MennicaNetwork.serverBase(config.serverUrl()).isEmpty()
+            || client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null) return;
+        // Wait at most 50 game ticks after the prerequisites are met; do not
+        // poll the server or keep scanning the roster throughout the session.
+        if (++attempts > MAX_WAIT_TICKS)
+        {
+            finished = true;
+            previous = null;
+            return;
+        }
+        String snapshot;
+        try
+        {
+            snapshot = snapshot(client.getClanSettings(ClanID.CLAN), client.getLocalPlayer().getName());
+        }
+        catch (RuntimeException unavailable)
+        {
+            // Clan settings can be temporarily unavailable while the client loads.
+            previous = null;
+            return;
+        }
+        if (snapshot == null || !snapshot.equals(previous))
+        {
+            previous = snapshot;
+            return;
+        }
+        // Two consecutive identical complete snapshots, one network attempt.
+        // A failed or rejected request is not retried until the next login.
+        finished = true;
+        previous = null;
+        Request request = MennicaNetwork.request(this)
+            .url(MennicaNetwork.BASE + "/api/clan/roster")
+            .header("Authorization", "Bearer " + token)
+            .post(RequestBody.create(JSON, snapshot))
+            .build();
+        serviceHttp.newCall(request).enqueue(new Callback()
+        {
+            @Override public void onFailure(Call call, IOException exception)
+            {
+                if (!call.isCanceled()) LOG.debug("Clan roster sync unavailable");
+            }
+            @Override public void onResponse(Call call, Response response)
+            {
+                try (Response closed = response)
+                {
+                    if (!closed.isSuccessful()) LOG.debug("Clan roster sync declined: HTTP {}", closed.code());
+                }
+            }
+        });
+    }
+
+    static String snapshot(ClanSettings settings, String ownName)
+    {
+        if (settings == null || !CLAN.equalsIgnoreCase(settings.getName()) || ownName == null) return null;
+        List<ClanMember> members = settings.getMembers();
+        if (members == null || members.isEmpty() || members.size() > 500) return null;
+        // Canonical order permits stable comparisons independent of game order.
+        Map<String, JsonObject> rows = new TreeMap<>();
+        int owners = 0;
+        for (ClanMember member : members)
+        {
+            if (member == null || member.getName() == null || member.getRank() == null) return null;
+            String name = member.getName().replace('\u00a0', ' ').trim();
+            if (!name.matches("[A-Za-z0-9 _-]{1,12}") || !name.matches(".*[A-Za-z0-9].*")) return null;
+            ClanRank rank = member.getRank();
+            ClanTitle title = settings.titleForRank(rank);
+            String rankName = ClanRank.OWNER.equals(rank) ? "Owner" : ClanRank.DEPUTY_OWNER.equals(rank) ? "Deputy Owner"
+                : ClanRank.ADMINISTRATOR.equals(rank) ? "Administrator" : title == null ? null : title.getName();
+            if (rankName == null || !rankName.trim().matches("[A-Za-z][A-Za-z0-9 '’-]{0,47}")) return null;
+            if ("Owner".equalsIgnoreCase(rankName)) owners++;
+            JsonObject row = new JsonObject();
+            row.addProperty("name", name);
+            row.addProperty("rank", rankName.trim());
+            if (rows.put(key(name), row) != null) return null;
+        }
+        if (owners != 1 || !rows.containsKey(key(ownName))) return null;
+        JsonArray array = new JsonArray();
+        rows.values().forEach(array::add);
+        JsonObject body = new JsonObject();
+        body.add("members", array);
+        return body.toString();
+    }
+
+    private static String key(String name)
+    {
+        return name.replace('_', ' ').replace('\u00a0', ' ').trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+}
