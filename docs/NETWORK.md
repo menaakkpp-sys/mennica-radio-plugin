@@ -31,3 +31,7 @@ Radio tracks feed cursors separately. In-flight flags prevent overlapping radio 
 Responses are untrusted: the code checks response status and expected fields in many paths, but this is not a complete schema validation audit. The backend is a distinct security boundary. Server-side authorization, rate limiting, retention, token revocation races, screenshot access and roster visibility need separate review before publication.
 
 Never log secret-bearing payloads. Do not bypass the fixed origin or redirect policy. See ../PRIVACY.md for disclosure; no credentials for the game itself are requested.
+
+
+## Paired clan roster synchronization
+Pairing enables one complete Polska clan roster snapshot after pairing and once per game login (names and rank titles only). No separate toggle, presence data, periodic server polling or retries. The website accepts writes only from administrator-approved pairing tokens; unpairing revokes access. Existing paired users should re-pair to acknowledge the expanded disclosure before release. See docs/CLAN-ROSTER-SYNC.md.

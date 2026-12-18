@@ -118,3 +118,7 @@ QuestJournalSkin reads journal definitions from the installed game cache, suppor
 - Do not call game action APIs to implement recruitment, radio or notifications.
 - Review the upstream requirements and existing Hub warning before a release. See ../PLUGIN_HUB_REVIEW.md and ../PRIVACY.md.
 - Existing build workflow uses Java 11 and Gradle 8.7. It creates mennica-radio.jar. The development launcher is not the Hub entry point.
+
+
+## Paired clan roster synchronization
+Pairing enables one complete Polska clan roster snapshot after pairing and once per game login (names and rank titles only). No separate toggle, presence data, periodic server polling or retries. The website accepts writes only from administrator-approved pairing tokens; unpairing revokes access. Existing paired users should re-pair to acknowledge the expanded disclosure before release. See docs/CLAN-ROSTER-SYNC.md.

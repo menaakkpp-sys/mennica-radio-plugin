@@ -80,3 +80,7 @@ Reporting also requires a pairing token and the current clan name to match. Veri
 | announcementBoardLastDay | Daily-display tracking |
 
 Do not print secrets in logs or GitHub issues. The color migration maps the older value Teczowy to Kolorowy. Current privacy details are in ../PRIVACY.md.
+
+
+## Paired clan roster synchronization
+Pairing enables one complete Polska clan roster snapshot after pairing and once per game login (names and rank titles only). No separate toggle, presence data, periodic server polling or retries. The website accepts writes only from administrator-approved pairing tokens; unpairing revokes access. Existing paired users should re-pair to acknowledge the expanded disclosure before release. See docs/CLAN-ROSTER-SYNC.md.

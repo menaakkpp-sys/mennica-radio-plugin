@@ -32,3 +32,7 @@ Włącz tablicę w ustawieniach. Otwórz Clan → Settings → Events → PPM �
 ## Prywatność i pomoc
 
 Funkcje sieciowe łączą się z miednica.site, serwerem niezależnym od RuneLite. Szczegóły danych: ../PRIVACY.md. Odznaczenie funkcji zatrzymuje jej dalsze użycie zgodnie z jej logiką, lecz nie usuwa wcześniej opublikowanych dropów i obrazów. Nie publikuj tokenów parowania ani danych logowania w zgłoszeniach. Dokumentacja deweloperska: ARCHITECTURE.md, CONFIGURATION.md i NETWORK.md.
+
+
+## Paired clan roster synchronization
+Pairing enables one complete Polska clan roster snapshot after pairing and once per game login (names and rank titles only). No separate toggle, presence data, periodic server polling or retries. The website accepts writes only from administrator-approved pairing tokens; unpairing revokes access. Existing paired users should re-pair to acknowledge the expanded disclosure before release. See docs/CLAN-ROSTER-SYNC.md.

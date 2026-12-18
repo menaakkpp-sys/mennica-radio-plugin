@@ -100,6 +100,7 @@ public class MennicaRadioPlugin extends Plugin
     @Inject private Gson gson;
     @Inject private ClanAchievementManager clanAchievementManager;
     @Inject private BossWeekManager bossWeekManager;
+    @Inject private ClanRosterSync clanRosterSync;
     @Inject private PartyFinderManager partyFinderManager;
     @Inject private AnnouncementBoardManager announcementBoardManager;
     @Inject private ClanChatFilterManager clanChatFilterManager;
@@ -163,6 +164,7 @@ public class MennicaRadioPlugin extends Plugin
         overlayManager.add(rareDropDiagnosticOverlay);
         clanAchievementManager.startUp();
         bossWeekManager.start();
+        clanRosterSync.start();
         partyFinderManager.start();
         announcementBoardManager.start();
         clanChatFilterManager.start();
@@ -309,6 +311,7 @@ public class MennicaRadioPlugin extends Plugin
         partyFinderManager.stop();
         clanAchievementManager.shutDown();
         bossWeekManager.stop();
+        clanRosterSync.stop();
         if (scheduler != null)
         {
             scheduler.shutdownNow();
@@ -880,6 +883,7 @@ public class MennicaRadioPlugin extends Plugin
     /** Invalidate local controls immediately and queue server-side token revocation. */
     private synchronized void disconnectRadio()
     {
+        clanRosterSync.cancel();
         queueRevocation(pairingToken);
         queueRevocation(pendingPairToken);
         queueRevocation(config.pendingPairSecret());
@@ -943,6 +947,13 @@ public class MennicaRadioPlugin extends Plugin
     public void onGameTick(net.runelite.api.events.GameTick event)
     {
         updateRadioPlayerNick();
+        clanRosterSync.tick(pairingToken);
+    }
+
+    @Subscribe
+    public void onRosterGameStateChanged(net.runelite.api.events.GameStateChanged event)
+    {
+        clanRosterSync.onState(event.getGameState());
     }
 
     private void updateRadioPlayerNick()
