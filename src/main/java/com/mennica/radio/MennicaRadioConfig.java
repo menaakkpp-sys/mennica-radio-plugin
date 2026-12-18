@@ -201,7 +201,7 @@ public interface MennicaRadioConfig extends Config
         keyName = "connectToWebsite",
         name = "Connect to Mennica website",
         description = "Check to pair RuneLite with the active radio session and automatically use your game nickname. Uncheck to revoke pairing and unlock the website nickname.",
-        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests. While connected, supported boss kills automatically send your game name, boss, kill count and event time to Mennica for the Boss Week contest.",
         section = radioSettings,
         position = 13
         )
@@ -343,4 +343,5 @@ public interface MennicaRadioConfig extends Config
     {
         return true;
     }
+
 }
