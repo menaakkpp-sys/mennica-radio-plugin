@@ -192,6 +192,8 @@ final class ClanRosterSync
         {
             if (member == null || member.getName() == null || member.getRank() == null) throw new IllegalStateException("brak danych klanowicza, pozycja " + rows.size());
             String name = net.runelite.client.util.Text.removeTags(member.getName()).replaceAll("[\\p{Z}\\s]+", " ").trim();
+            // Skip game-generated placeholder names, not real player names.
+            if (name.matches("\\[#[A-Za-z0-9]+\\]")) continue;
             if (!name.matches("[A-Za-z0-9 _-]{1,12}") || !name.matches(".*[A-Za-z0-9].*")) throw new IllegalStateException("nieprawidlowy nick, pozycja " + rows.size() + ", dlugosc " + name.length() + ", znaki " + name.codePoints().mapToObj(cp -> String.format("U+%04X", cp)).collect(java.util.stream.Collectors.joining(" ")));
             ClanRank rank = member.getRank();
             ClanTitle title = ClanRank.OWNER.equals(rank) || ClanRank.DEPUTY_OWNER.equals(rank) || ClanRank.ADMINISTRATOR.equals(rank) ? null : settings.titleForRank(rank);
