@@ -132,7 +132,7 @@ final class BossWeekManager
                 @Override
                 public void onResponse(Call call, Response response) throws IOException
                 {
-                    boolean successful;
+                    boolean successful = false;
                     try (Response closeable = response)
                     {
                         successful = closeable.isSuccessful();
