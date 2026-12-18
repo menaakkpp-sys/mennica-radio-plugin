@@ -296,6 +296,8 @@ final class BossWeekManager
                 {
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
+                        String detail = closeable.body() == null ? "" : closeable.body().string();
+                        log.debug("Boss week session rejected with HTTP {}: {}", closeable.code(), detail);
                         finish(kill);
                         return;
                     }
@@ -356,8 +358,18 @@ final class BossWeekManager
                     {
                         try (Response closeable = response)
                         {
+                            String detail = closeable.body() == null ? "" : closeable.body().string();
                             if (!closeable.isSuccessful())
-                                log.debug("Boss week KC rejected with HTTP {}", closeable.code());
+                            {
+                                log.debug("Boss week KC rejected with HTTP {}: {}", closeable.code(), detail);
+                            }
+                            else
+                            {
+                                JsonObject result = gson.fromJson(detail, JsonObject.class);
+                                boolean credited = result != null && result.has("credited")
+                                    && result.get("credited").getAsBoolean();
+                                log.debug("Boss week KC response for {} {}: credited={}", kill.player, kill.boss, credited);
+                            }
                         }
                         finally
                         {
