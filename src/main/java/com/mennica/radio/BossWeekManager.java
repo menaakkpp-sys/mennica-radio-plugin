@@ -176,8 +176,7 @@ final class BossWeekManager
         Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).trim());
         if (!matcher.matches()) return;
         String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
-        List<String> members = getMennicaMembers(nick);
-        if (members == null) return;
+        if (!isMennicaMember(nick)) return;
 
         int kc;
         try
@@ -197,7 +196,7 @@ final class BossWeekManager
             return;
         }
 
-        KillEvent kill = new KillEvent(token, nick.trim(), matcher.group(1), kc, System.currentTimeMillis(), members);
+        KillEvent kill = new KillEvent(token, nick.trim(), matcher.group(1), kc, System.currentTimeMillis());
         synchronized (this)
         {
             if (!running || pending.size() >= MAX_PENDING) return;
@@ -210,16 +209,18 @@ final class BossWeekManager
         }
     }
 
-    private List<String> getMennicaMembers(String nick)
+    private boolean isMennicaMember(String nick)
     {
         ClanSettings settings = client.getClanSettings();
-        if (settings == null || settings.getName() == null
-            || !"mennica".equals(settings.getName().trim().toLowerCase(Locale.ROOT))
-            || nick == null || settings.findMember(nick) == null)
-        {
-            return null;
-        }
+        return settings != null && settings.getName() != null
+            && "mennica".equals(settings.getName().trim().toLowerCase(Locale.ROOT))
+            && nick != null && settings.findMember(nick) != null;
+    }
 
+    private List<String> getMennicaMembers(String nick)
+    {
+        if (!isMennicaMember(nick)) return null;
+        ClanSettings settings = client.getClanSettings();
         List<ClanMember> clanMembers = settings.getMembers();
         if (clanMembers == null || clanMembers.isEmpty() || clanMembers.size() > 500)
         {
@@ -250,19 +251,28 @@ final class BossWeekManager
         return session;
     }
 
+    private JsonObject statusPayload(String token, String nick)
+    {
+        JsonObject session = new JsonObject();
+        session.addProperty("token", token);
+        session.addProperty("player", nick);
+        session.addProperty("clan", "Mennica");
+        session.addProperty("member", true);
+        return session;
+    }
+
     private synchronized void drain()
     {
         if (!running || requestInFlight || rosterSyncInFlight || pending.isEmpty()) return;
         requestInFlight = true;
         KillEvent kill = pending.peekFirst();
-        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled()
-            || kill.members.stream().noneMatch(name -> name.equalsIgnoreCase(kill.player)))
+        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
         {
             finish(kill);
             return;
         }
 
-        JsonObject session = sessionPayload(kill.token, kill.player, kill.members);
+        JsonObject session = statusPayload(kill.token, kill.player);
         Request request = MennicaNetwork.request(this)
             .url(MennicaNetwork.BASE + "/api/boss-week/session")
             .header("Content-Type", "application/json")
@@ -374,16 +384,14 @@ final class BossWeekManager
         private final String boss;
         private final int kc;
         private final long timestamp;
-        private final List<String> members;
 
-        private KillEvent(String token, String player, String boss, int kc, long timestamp, List<String> members)
+        private KillEvent(String token, String player, String boss, int kc, long timestamp)
         {
             this.token = token;
             this.player = player;
             this.boss = boss;
             this.kc = kc;
             this.timestamp = timestamp;
-            this.members = new ArrayList<>(members);
         }
 
         private boolean sameKill(KillEvent other)
