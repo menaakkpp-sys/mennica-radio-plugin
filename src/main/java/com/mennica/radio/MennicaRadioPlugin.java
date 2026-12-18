@@ -547,6 +547,19 @@ public class MennicaRadioPlugin extends Plugin
         {
             simulateCollectionLogMessage(localPlayerName);
         }
+        else if (button == 6)
+        {
+            simulateBossWeekKillCountMessage();
+        }
+    }
+
+    private void simulateBossWeekKillCountMessage()
+    {
+        String[] bosses = {"Scurrius", "Zulrah", "Vorkath"};
+        String boss = bosses[secureRandom.nextInt(bosses.length)];
+        String message = "Your " + boss + " kill count is: " + (++diagnosticBossKillCount) + ".";
+        log.info("Generated synthetic Boss week KC message: {}", message);
+        client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, "");
     }
 
     private void simulateCollectionLogMessage(String ignoredPlayerName)
@@ -618,6 +631,7 @@ public class MennicaRadioPlugin extends Plugin
         "Pet Penance Queen", "Quetzin", "Mr McGroot"
     };
     private int lastDiagnosticPetIndex = -1;
+    private int diagnosticBossKillCount = 900_000_000 + (int) (System.currentTimeMillis() % 90_000_000L);
 
     private void simulatePetDropMessage(String playerName)
     {
@@ -661,7 +675,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private class RareDropDiagnosticOverlay extends Overlay
     {
-        private final Rectangle[] testButtons = new Rectangle[6];
+        private final Rectangle[] testButtons = new Rectangle[7];
 
         private RareDropDiagnosticOverlay()
         {
@@ -686,7 +700,7 @@ public class MennicaRadioPlugin extends Plugin
             Rectangle bounds = getBounds();
             int width = Math.max(300, bounds.width);
             int rowHeight = 40;
-            int height = 121 + Math.max(1, entries.size()) * rowHeight + 8;
+            int height = 150 + Math.max(1, entries.size()) * rowHeight + 8;
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(new Color(18, 15, 12, 225));
             g.fillRoundRect(0, 0, width, height, 8, 8);
@@ -697,7 +711,8 @@ public class MennicaRadioPlugin extends Plugin
             g.drawString("MENNICA - CLAN DROP DIAGNOSTICS (LAST 10)", 10, 19);
             g.setFont(g.getFont().deriveFont(java.awt.Font.BOLD, 10F));
             String[] buttonLabels = {
-                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)", "COLLECTION LOG", "RESET PANEL"
+                "TEST MY DROP", "TEST MY RAID DROP", "TEST MY PET", "TEST DEBOWYJACEK (ALL)",
+                "COLLECTION LOG", "RESET PANEL", "TEST BOSS KC (+1)"
             };
             int buttonWidth = (width - 30) / 2;
             for (int i = 0; i < testButtons.length; i++)
@@ -719,11 +734,11 @@ public class MennicaRadioPlugin extends Plugin
             if (entries.isEmpty())
             {
                 g.setColor(Color.LIGHT_GRAY);
-                g.drawString("Waiting for system Clan chat messages...", 10, 128);
+                g.drawString("Waiting for system Clan chat messages...", 10, 157);
             }
             else
             {
-                int y = 128;
+                int y = 157;
                 for (String entry : entries)
                 {
                     g.setColor(entry.contains("[YOUR DROP]")
