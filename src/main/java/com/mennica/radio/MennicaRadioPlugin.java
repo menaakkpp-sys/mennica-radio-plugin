@@ -961,12 +961,12 @@ public class MennicaRadioPlugin extends Plugin
 
     private void ensureRosterSyncButton()
     {
-        net.runelite.api.widgets.Widget parent = client.getWidget(693, 3);
+        net.runelite.api.widgets.Widget parent = client.getWidget(693, 2);
         if (parent == null || parent.isHidden()) { rosterSyncParent = null; rosterSyncButton = null; return; }
         if (parent == rosterSyncParent && rosterSyncButton != null && parent.getChild(rosterSyncButton.getIndex()) == rosterSyncButton) return;
         rosterSyncParent = parent;
         rosterSyncButton = parent.createChild(-1, net.runelite.api.widgets.WidgetType.TEXT);
-        rosterSyncButton.setOriginalWidth(54).setOriginalHeight(18).setOriginalX(Math.max(0, parent.getWidth()-82)).setOriginalY(2);
+        rosterSyncButton.setOriginalWidth(54).setOriginalHeight(18).setOriginalX(82).setXPositionMode(net.runelite.api.widgets.WidgetPositionMode.ABSOLUTE_RIGHT).setOriginalY(8);
         rosterSyncButton.setText("SYNC").setTextColor(0xff981f).setFontId(495).setTextShadowed(true);
         rosterSyncButton.setAction(0, "Synchronizuj klan");
         rosterSyncButton.setHasListener(true);
