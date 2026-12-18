@@ -35,8 +35,8 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "enabled",
-        name = "Włącz powiadomienia radiowe",
-        description = "Pozwala wyświetlać powiadomienia radiowe Mennicy.",
+        name = "Wlacz powiadomienia radiowe",
+        description = "Pozwala wyswietlac powiadomienia radiowe Mennicy.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
         section = radioSettings,
         position = 0
@@ -61,7 +61,7 @@ public interface MennicaRadioConfig extends Config
     @ConfigItem(
         keyName = "discordAnnouncementsEnabled",
         name = "Powiadomienia z Discorda",
-        description = "Wyświetla powiadomienia na czacie prywatnym i klanowym po opublikowaniu ogłoszenia na Discordzie.",
+        description = "Wyswietla powiadomienia na czacie prywatnym i klanowym po opublikowaniu ogloszenia na Discordzie.",
         section = radioSettings,
         position = 4
         )
@@ -199,8 +199,8 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "connectToWebsite",
-        name = "Połącz ze stroną Mennicy",
-        description = "Zaznacz, aby połączyć RuneLite ze stroną Mennicy bez włączania radia. Odznacz, aby rozłączyć i odblokować nick na stronie.",
+        name = "Polacz ze strona Mennicy",
+        description = "Zaznacz, aby polaczyc RuneLite ze strona Mennicy bez wlaczania radia. Odznacz, aby rozlaczyc i odblokowac nick na stronie.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests. While connected, supported boss kills automatically send your game name, boss, kill count and event time to Mennica for the Boss Week contest. Every active pairing also sends the complete Polska clan roster (names and rank titles only) after pairing and once per login; the website may publish these.",
         section = radioSettings,
         position = 13

@@ -141,12 +141,12 @@ final class BossWeekManager
         String boss = canonicalBoss(matcher.group(1).trim());
         if (boss == null)
         {
-            diagnostic = "Odebrano KC bossa spoza obsługiwanej puli.";
+            diagnostic = "Odebrano KC bossa spoza obslugiwanej puli.";
             return;
         }
         if (!config.enabled() || !config.connectToWebsite())
         {
-            diagnostic = "Rozpoznano KC. Włącz radio i połączenie ze stroną.";
+            diagnostic = "Rozpoznano KC. Wlacz radio i polaczenie ze strona.";
             return;
         }
         String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
@@ -162,7 +162,7 @@ final class BossWeekManager
         }
         if (kc < 1)
         {
-            diagnostic = "Odebrano komunikat z nieprawidłowym KC.";
+            diagnostic = "Odebrano komunikat z nieprawidlowym KC.";
             return;
         }
 
@@ -174,13 +174,13 @@ final class BossWeekManager
             return;
         }
 
-        diagnostic = boss + " KC " + kc + " • oczekuje na wysłanie";
+        diagnostic = boss + " KC " + kc + " • oczekuje na wyslanie";
         KillEvent kill = new KillEvent(token, nick.trim(), boss, kc, System.currentTimeMillis());
         synchronized (this)
         {
             if (!running || pending.size() >= MAX_PENDING)
             {
-                diagnostic = "Rozpoznano KC. Wysyłka zatrzymana lub kolejka pełna.";
+                diagnostic = "Rozpoznano KC. Wysylka zatrzymana lub kolejka pelna.";
                 return;
             }
             for (KillEvent queued : pending)
@@ -211,7 +211,7 @@ final class BossWeekManager
             return;
         }
 
-        diagnostic = kill.boss + " • sprawdzam parowanie i rundę";
+        diagnostic = kill.boss + " • sprawdzam parowanie i runde";
         JsonObject session = statusPayload(kill.token, kill.player);
         Request request = MennicaNetwork.request(this)
             .url(MennicaNetwork.BASE + "/api/boss-week/session")
@@ -224,7 +224,7 @@ final class BossWeekManager
             @Override
             public void onFailure(Call call, IOException exception)
             {
-                diagnostic = "Sesja • błąd połączenia ze stroną";
+                diagnostic = "Sesja • blad polaczenia ze strona";
                 log.debug("Boss week status request failed", exception);
                 finish(kill);
             }
@@ -247,7 +247,7 @@ final class BossWeekManager
                 }
                 catch (IOException | RuntimeException exception)
                 {
-                    diagnostic = "Sesja • nie można odczytać odpowiedzi strony";
+                    diagnostic = "Sesja • nie mozna odczytac odpowiedzi strony";
                     log.debug("Could not parse boss week status", exception);
                     finish(kill);
                     return;
@@ -264,7 +264,7 @@ final class BossWeekManager
                     return;
                 }
 
-                diagnostic = kill.boss + " • wysyłam KC " + kill.kc;
+                diagnostic = kill.boss + " • wysylam KC " + kill.kc;
                 JsonObject body = new JsonObject();
                 body.addProperty("token", kill.token);
                 body.addProperty("player", kill.player);
@@ -292,7 +292,7 @@ final class BossWeekManager
                     @Override
                     public void onFailure(Call call, IOException exception)
                     {
-                        diagnostic = "Zapis KC • błąd połączenia ze stroną";
+                        diagnostic = "Zapis KC • blad polaczenia ze strona";
                         log.debug("Boss week KC submission failed", exception);
                         finish(kill);
                     }
@@ -314,13 +314,13 @@ final class BossWeekManager
                                 boolean credited = result != null && result.has("credited")
                                     && result.get("credited").getAsBoolean();
                                 diagnostic = kill.boss + (credited ? " • zaliczono +1"
-                                    : " • serwer nie dodał punktu (credited=false)");
+                                    : " • serwer nie dodal punktu (credited=false)");
                                 log.debug("Boss week KC response for {} {}: credited={}", kill.player, kill.boss, credited);
                             }
                         }
                         catch (IOException | RuntimeException exception)
                         {
-                            diagnostic = "Zapis KC • nie można odczytać odpowiedzi strony";
+                            diagnostic = "Zapis KC • nie mozna odczytac odpowiedzi strony";
                         }
                         finally
                         {

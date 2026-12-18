@@ -46,6 +46,7 @@ final class ClanRosterSync
     @Inject private net.runelite.client.callback.ClientThread clientThread;
     private int attempts;
     private String previous;
+    private String lastProblem = "brak stabilnego odczytu";
     private String sessionToken = "";
 
     @Inject ClanRosterSync() {}
@@ -91,11 +92,11 @@ final class ClanRosterSync
     void requestSync(String token)
     {
         if (!running || requested) return;
-        if (!config.connectToWebsite() || token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) { report("Najpierw połącz plugin ze stroną Mennicy."); return; }
+        if (!config.connectToWebsite() || token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) { report("Najpierw polacz plugin ze strona Mennicy."); return; }
         sessionToken = token;
         resetLogin();
         requested = true;
-        report("Synchronizacja klanu: odczyt listy…");
+        report("Synchronizacja klanu: odczyt listy...");
     }
 
     private void report(String message)
@@ -125,17 +126,18 @@ final class ClanRosterSync
             finished = true;
             requested = false;
             previous = null;
-            report("SYNC: nie udało się odczytać pełnej listy klanu Polska.");
+            report("SYNC: " + lastProblem);
             return;
         }
         String snapshot;
         try
         {
-            snapshot = snapshot(client.getClanSettings(ClanID.CLAN), client.getLocalPlayer().getName());
+            snapshot = checkedSnapshot(client.getClanSettings(ClanID.CLAN), client.getLocalPlayer().getName());
         }
         catch (RuntimeException unavailable)
         {
             // Clan settings can be temporarily unavailable while the client loads.
+            lastProblem = unavailable.getMessage() == null ? unavailable.getClass().getSimpleName() : unavailable.getMessage();
             previous = null;
             return;
         }
@@ -157,7 +159,7 @@ final class ClanRosterSync
         {
             @Override public void onFailure(Call call, IOException exception)
             {
-                clientThread.invoke(() -> { if (!call.isCanceled() && running && token.equals(sessionToken)) { requested = false; report("SYNC: błąd połączenia ze stroną."); } });
+                clientThread.invoke(() -> { if (!call.isCanceled() && running && token.equals(sessionToken)) { requested = false; report("SYNC: blad polaczenia ze strona."); } });
             }
             @Override public void onResponse(Call call, Response response)
             {
@@ -165,7 +167,7 @@ final class ClanRosterSync
                 {
                     final int code = closed.code();
                     final boolean ok = closed.isSuccessful();
-                    clientThread.invoke(() -> { if (!call.isCanceled() && running && token.equals(sessionToken)) { requested = false; report(ok ? "SYNC: lista klanowiczów zapisana." : "SYNC: serwer odrzucił listę (HTTP " + code + ")."); } });
+                    clientThread.invoke(() -> { if (!call.isCanceled() && running && token.equals(sessionToken)) { requested = false; report(ok ? "SYNC: lista klanowiczow zapisana." : "SYNC: serwer odrzucil liste (HTTP " + code + ")."); } });
                 }
             }
         });
@@ -173,29 +175,37 @@ final class ClanRosterSync
 
     static String snapshot(ClanSettings settings, String ownName)
     {
-        if (settings == null || !CLAN.equalsIgnoreCase(settings.getName()) || ownName == null) return null;
+        try { return checkedSnapshot(settings, ownName); } catch (RuntimeException invalid) { return null; }
+    }
+
+    private static String checkedSnapshot(ClanSettings settings, String ownName)
+    {
+        if (settings == null) throw new IllegalStateException("brak ustawien klanu");
+        if (!CLAN.equalsIgnoreCase(settings.getName())) throw new IllegalStateException("nieprawidlowy klan");
+        if (ownName == null) throw new IllegalStateException("brak nicku gracza");
         List<ClanMember> members = settings.getMembers();
-        if (members == null || members.isEmpty() || members.size() > 500) return null;
+        if (members == null || members.isEmpty() || members.size() > 500) throw new IllegalStateException("nieprawidlowa liczba klanowiczow");
         // Canonical order permits stable comparisons independent of game order.
         Map<String, JsonObject> rows = new TreeMap<>();
         int owners = 0;
         for (ClanMember member : members)
         {
-            if (member == null || member.getName() == null || member.getRank() == null) return null;
+            if (member == null || member.getName() == null || member.getRank() == null) throw new IllegalStateException("brak danych klanowicza, pozycja " + rows.size());
             String name = member.getName().replace('\u00a0', ' ').trim();
-            if (!name.matches("[A-Za-z0-9 _-]{1,12}") || !name.matches(".*[A-Za-z0-9].*")) return null;
+            if (!name.matches("[A-Za-z0-9 _-]{1,12}") || !name.matches(".*[A-Za-z0-9].*")) throw new IllegalStateException("nieprawidlowy nick, pozycja " + rows.size());
             ClanRank rank = member.getRank();
-            ClanTitle title = settings.titleForRank(rank);
+            ClanTitle title = ClanRank.OWNER.equals(rank) || ClanRank.DEPUTY_OWNER.equals(rank) || ClanRank.ADMINISTRATOR.equals(rank) ? null : settings.titleForRank(rank);
             String rankName = ClanRank.OWNER.equals(rank) ? "Owner" : ClanRank.DEPUTY_OWNER.equals(rank) ? "Deputy Owner"
                 : ClanRank.ADMINISTRATOR.equals(rank) ? "Administrator" : title == null ? null : title.getName();
-            if (rankName == null || !rankName.trim().matches("[A-Za-z][A-Za-z0-9 '’-]{0,47}")) return null;
+            if (rankName == null || !rankName.trim().matches("[A-Za-z][A-Za-z0-9 '’-]{0,47}")) throw new IllegalStateException("nierozpoznana ranga: " + rank.getRank() + ", pozycja " + rows.size());
             if ("Owner".equalsIgnoreCase(rankName)) owners++;
             JsonObject row = new JsonObject();
             row.addProperty("name", name);
             row.addProperty("rank", rankName.trim());
-            if (rows.put(key(name), row) != null) return null;
+            if (rows.put(key(name), row) != null) throw new IllegalStateException("powtorzony nick");
         }
-        if (owners != 1 || !rows.containsKey(key(ownName))) return null;
+        if (owners != 1) throw new IllegalStateException("liczba wlascicieli: " + owners);
+        if (!rows.containsKey(key(ownName))) throw new IllegalStateException("brak wlasnego nicku na liscie");
         JsonArray array = new JsonArray();
         rows.values().forEach(array::add);
         JsonObject body = new JsonObject();

@@ -1058,7 +1058,7 @@ public class MennicaRadioPlugin extends Plugin
                     try
                     {
                         LinkBrowser.browse(pairUrl);
-                        notifyUser("Otwarto stronę Mennicy. Potwierdź połączenie.");
+                        notifyUser("Otwarto strone Mennicy. Potwierdz polaczenie.");
                     }
                     catch (Exception exception)
                     {
@@ -1135,7 +1135,7 @@ public class MennicaRadioPlugin extends Plugin
                             configManager.unsetConfiguration("mennica-radio","pendingPairSecret");
                             pendingPairCode = null;
                             pendingPairToken = null;
-                            notifyUser("RuneLite połączony ze stroną Mennicy.");
+                            notifyUser("RuneLite polaczony ze strona Mennicy.");
                         }
                     }
                 }
@@ -2315,8 +2315,8 @@ public class MennicaRadioPlugin extends Plugin
     private static String toRuneLiteText(String message)
     {
         String ascii = message
-            .replace("Ł", "L")
-            .replace("ł", "l");
+            .replace("\u0141", "L")
+            .replace("\u0142", "l");
         ascii = Normalizer.normalize(ascii, Normalizer.Form.NFD)
             .replaceAll("\\p{M}+", "");
         // RuneLite's chat font does not reliably support emoji or other non-ASCII glyphs.
