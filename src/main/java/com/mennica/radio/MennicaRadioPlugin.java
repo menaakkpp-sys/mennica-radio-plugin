@@ -857,8 +857,6 @@ public class MennicaRadioPlugin extends Plugin
 
         if ("enabled".equals(event.getKey()) && !config.enabled())
         {
-            MennicaNetwork.cancelCalls(httpClient, this);
-            if (pendingPairToken != null) pairingFailed(pendingPairToken,"Pairing cancelled because radio announcements are disabled.");
             pairedBrowserActive = false;
         }
 
@@ -975,11 +973,6 @@ public class MennicaRadioPlugin extends Plugin
             pairingFailed(null,"Zaloguj sie do gry przed parowaniem radia.");
             return;
         }
-        if (!running || !config.enabled())
-        {
-            pairingFailed(null,"Enable radio announcements before pairing.");
-            return;
-        }
         if (pendingPairCode != null || !pairRequestInFlight.compareAndSet(false, true))
         {
             return;
@@ -1027,7 +1020,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
-                    if (!running || !config.enabled() || !config.connectToWebsite() || !token.equals(pendingPairToken)) return;
+                    if (!running || !config.connectToWebsite() || !token.equals(pendingPairToken)) return;
                     if (!closeable.isSuccessful())
                     {
                         pairingFailed(token,"Could not start website pairing. HTTP " + closeable.code());
@@ -1045,7 +1038,7 @@ public class MennicaRadioPlugin extends Plugin
                     try
                     {
                         LinkBrowser.browse(pairUrl);
-                        notifyUser("Pairing page opened. Turn on the website radio and confirm the connection.");
+                        notifyUser("Otwarto stronę Mennicy. Potwierdź połączenie.");
                     }
                     catch (Exception exception)
                     {
@@ -1066,7 +1059,7 @@ public class MennicaRadioPlugin extends Plugin
     {
         String code = pendingPairCode;
         final String expectedToken = pendingPairToken;
-        if (!running || !config.enabled() || !config.connectToWebsite() || code == null || expectedToken == null || pairStatusInFlight.get())
+        if (!running || !config.connectToWebsite() || code == null || expectedToken == null || pairStatusInFlight.get())
         {
             return;
         }
@@ -1101,7 +1094,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
-                    if (!running || !config.enabled() || !config.connectToWebsite() || !code.equals(pendingPairCode) || !expectedToken.equals(pendingPairToken)) return;
+                    if (!running || !config.connectToWebsite() || !code.equals(pendingPairCode) || !expectedToken.equals(pendingPairToken)) return;
                     if (closeable.code() == 410)
                     {
                         pairingFailed(expectedToken,"Website pairing expired. Try connecting again.");
@@ -1122,7 +1115,7 @@ public class MennicaRadioPlugin extends Plugin
                             configManager.unsetConfiguration("mennica-radio","pendingPairSecret");
                             pendingPairCode = null;
                             pendingPairToken = null;
-                            notifyUser("RuneLite is connected to your active Mennica radio session.");
+                            notifyUser("RuneLite połączony ze stroną Mennicy.");
                         }
                     }
                 }
@@ -1141,7 +1134,7 @@ public class MennicaRadioPlugin extends Plugin
     /** Refresh paired listener state and publish a changed game nickname. */
     private void pollPairedBrowserStatus()
     {
-        if (!running || !config.enabled() || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty())
+        if (!running || !config.connectToWebsite() || pairingToken == null || pairingToken.isEmpty())
         {
             pairedBrowserActive = false;
             return;
@@ -1185,7 +1178,7 @@ public class MennicaRadioPlugin extends Plugin
             {
                 try (Response closeable = response)
                 {
-                    if (!running || !config.enabled()) return;
+                    if (!running) return;
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
                         pairedBrowserActive = false;
@@ -1205,7 +1198,7 @@ public class MennicaRadioPlugin extends Plugin
                         lastReportedNick = requestedNick;
                         lastReportedToken = requestedToken;
                     }
-                    pairedBrowserActive = payload != null
+                    pairedBrowserActive = config.enabled() && payload != null
                         && payload.has("paired") && payload.get("paired").getAsBoolean()
                         && payload.has("active") && payload.get("active").getAsBoolean()
                         && !currentVideoId.isEmpty();

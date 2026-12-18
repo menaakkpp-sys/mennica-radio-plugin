@@ -35,8 +35,8 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "enabled",
-        name = "Enable radio announcements",
-        description = "Allow this plugin to contact the MENNICA website and display radio announcements.",
+        name = "Włącz powiadomienia radiowe",
+        description = "Pozwala wyświetlać powiadomienia radiowe Mennicy.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
         section = radioSettings,
         position = 0
@@ -60,8 +60,8 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "discordAnnouncementsEnabled",
-        name = "Discord announcements",
-        description = "Show a notification in Private chat and Clan chat when a new Discord announcement is posted.",
+        name = "Powiadomienia z Discorda",
+        description = "Wyświetla powiadomienia na czacie prywatnym i klanowym po opublikowaniu ogłoszenia na Discordzie.",
         section = radioSettings,
         position = 4
         )
@@ -199,8 +199,8 @@ public interface MennicaRadioConfig extends Config
 
     @ConfigItem(
         keyName = "connectToWebsite",
-        name = "Connect to Mennica website",
-        description = "Check to pair RuneLite with the active radio session and automatically use your game nickname. Uncheck to revoke pairing and unlock the website nickname.",
+        name = "Połącz ze stroną Mennicy",
+        description = "Zaznacz, aby połączyć RuneLite ze stroną Mennicy bez włączania radia. Odznacz, aby rozłączyć i odblokować nick na stronie.",
         warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests. While connected, supported boss kills automatically send your game name, boss, kill count and event time to Mennica for the Boss Week contest. Every active pairing also sends the complete Polska clan roster (names and rank titles only) after pairing and once per login; the website may publish these.",
         section = radioSettings,
         position = 13
