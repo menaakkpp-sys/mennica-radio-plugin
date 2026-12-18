@@ -3,10 +3,10 @@ package com.mennica.radio;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.ArrayDeque;
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -217,7 +217,7 @@ final class BossWeekManager
         for (ClanMember member : clanMembers)
         {
             if (member == null || member.getName() == null) return null;
-            String name = member.getName().replace('\\u00a0', ' ').trim();
+            String name = member.getName().trim();
             if (!name.matches("[A-Za-z0-9 _-]{1,12}")) return null;
             members.add(name);
             if (name.equalsIgnoreCase(nick.trim())) localPlayerIncluded = true;
@@ -242,7 +242,7 @@ final class BossWeekManager
         requestInFlight = true;
         KillEvent kill = pending.peekFirst();
         if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled()
-            || !isMennicaMember())
+            || getMennicaMembers(kill.player) == null)
         {
             finish(kill);
             return;
