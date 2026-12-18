@@ -28,8 +28,42 @@ import org.slf4j.LoggerFactory;
 final class BossWeekManager
 {
     private static final Logger log = LoggerFactory.getLogger(BossWeekManager.class);
+    static final java.util.List<String> BOSSES = java.util.List.of(
+        "Scurrius",
+        "Zulrah",
+        "Vorkath",
+        "Giant Mole",
+        "Dagannoth Supreme",
+        "Dagannoth Rex",
+        "Dagannoth Prime",
+        "Sarachnis",
+        "Kalphite Queen",
+        "Kree'arra",
+        "Commander Zilyana",
+        "General Graardor",
+        "K'ril Tsutsaroth",
+        "The Hueycoatl",
+        "Corporeal Beast",
+        "Nex",
+        "Chaos Fanatic",
+        "Scorpia",
+        "King Black Dragon",
+        "Chaos Elemental",
+        "Callisto",
+        "Venenatis"
+    );
     private static final Pattern KC = Pattern.compile(
-        "(?i)^Your (Scurrius|Zulrah|Vorkath) kill count is:\\s*([0-9][0-9,]*)\\.?$");
+        "(?i)^Your (?:(?:completion count for|completed) )?(.+?) (?:kill count |completion count |count )?is:\\s*([0-9][0-9,]*)\\.?$");
+
+    private static String canonicalBoss(String name)
+    {
+        if ("Hueycoatl".equalsIgnoreCase(name)) return "The Hueycoatl";
+        for (String boss : BOSSES)
+        {
+            if (boss.equalsIgnoreCase(name)) return boss;
+        }
+        return null;
+    }
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final int MAX_PENDING = 32;
 
@@ -90,23 +124,29 @@ final class BossWeekManager
 
     void onChatMessage(ChatMessage event)
     {
-        if (event == null || event.getType() != ChatMessageType.GAMEMESSAGE)
+        if (event == null || (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM))
         {
             return;
         }
 
         String message = event.getMessage();
         if (message == null) return;
-        Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).trim());
+        Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).replaceAll("@[a-zA-Z0-9]{3}@", "").replace('\u00a0', ' ').trim());
         if (!matcher.matches())
         {
             if (message.toLowerCase(java.util.Locale.ROOT).contains("kill count"))
                 diagnostic = "Odebrano komunikat KC, ale format lub boss nie pasuje.";
             return;
         }
-        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
+        String boss = canonicalBoss(matcher.group(1).trim());
+        if (boss == null)
         {
-            diagnostic = "Rozpoznano KC. Włącz radio, połączenie ze stroną i zliczanie KC.";
+            diagnostic = "Odebrano KC bossa spoza obsługiwanej puli.";
+            return;
+        }
+        if (!config.enabled() || !config.connectToWebsite())
+        {
+            diagnostic = "Rozpoznano KC. Włącz radio i połączenie ze stroną.";
             return;
         }
         String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
@@ -134,8 +174,8 @@ final class BossWeekManager
             return;
         }
 
-        diagnostic = matcher.group(1) + " KC " + kc + " • oczekuje na wysłanie";
-        KillEvent kill = new KillEvent(token, nick.trim(), matcher.group(1), kc, System.currentTimeMillis());
+        diagnostic = boss + " KC " + kc + " • oczekuje na wysłanie";
+        KillEvent kill = new KillEvent(token, nick.trim(), boss, kc, System.currentTimeMillis());
         synchronized (this)
         {
             if (!running || pending.size() >= MAX_PENDING)
@@ -165,7 +205,7 @@ final class BossWeekManager
         if (!running || requestInFlight || pending.isEmpty()) return;
         requestInFlight = true;
         KillEvent kill = pending.peekFirst();
-        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
+        if (!config.enabled() || !config.connectToWebsite())
         {
             finish(kill);
             return;

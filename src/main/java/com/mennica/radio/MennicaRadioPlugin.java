@@ -555,8 +555,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void simulateBossWeekKillCountMessage()
     {
-        String[] bosses = {"Scurrius", "Zulrah", "Vorkath"};
-        String boss = bosses[secureRandom.nextInt(bosses.length)];
+        String boss = BossWeekManager.BOSSES.get(secureRandom.nextInt(BossWeekManager.BOSSES.size()));
         String message = "Your " + boss + " kill count is: " + (++diagnosticBossKillCount) + ".";
         bossWeekManager.expectDiagnosticMessage();
         log.info("Generated synthetic Boss week KC message: {}", message);
