@@ -13,3 +13,5 @@ Owner: ClanRosterSync.java, called from MennicaRadioPlugin.onGameTick and onGame
 
 ## Verification and release
 Current pending Plugin Hub revision 787728ef5954fdfce014a1433d999f35d4c95655 is intentionally unchanged. This branch is separate. Before release, compile against current RuneLite, verify full roster data on a real login, no duplicate send after world hop, consent withdrawal and admin grant, and request appropriate review of added data disclosure. Don't claim private server access controls or Hub approval are verified just because source builds.
+
+Verification 2026-12-18: source and API signatures inspected; JUnit test ClanRosterSyncTest added, but Gradle / wrapper is unavailable in this environment, so compilation and JUnit execution are not claimed. A real login, world hop, reconnect and opt-out against isolated preview data remain required. No Plugin Hub PR or release artifact was updated.
