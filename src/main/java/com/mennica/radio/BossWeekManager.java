@@ -242,7 +242,7 @@ final class BossWeekManager
         requestInFlight = true;
         KillEvent kill = pending.peekFirst();
         if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled()
-            || getMennicaMembers(kill.player) == null)
+            || kill.members.stream().noneMatch(name -> name.equalsIgnoreCase(kill.player)))
         {
             finish(kill);
             return;
