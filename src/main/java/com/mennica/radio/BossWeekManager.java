@@ -3,7 +3,9 @@ package com.mennica.radio;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Deque;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -11,6 +13,7 @@ import java.util.regex.Pattern;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.client.config.ConfigManager;
@@ -34,6 +37,7 @@ final class BossWeekManager
         "(?i)^Your (Scurrius|Zulrah|Vorkath) kill count is:\\s*([0-9][0-9,]*)\\.?$");
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final int MAX_PENDING = 32;
+    private static final long ROSTER_SYNC_INTERVAL_MS = 5 * 60 * 1000L;
 
     @Inject private Client client;
     @Inject private MennicaRadioConfig config;
@@ -45,10 +49,13 @@ final class BossWeekManager
     private OkHttpClient serviceHttp;
     private boolean running;
     private boolean requestInFlight;
+    private boolean rosterSyncInFlight;
+    private long nextRosterSyncAt;
 
     synchronized void start()
     {
         serviceHttp = MennicaNetwork.client(injectedHttpClient);
+        nextRosterSyncAt = 0L;
         running = true;
     }
 
@@ -57,10 +64,88 @@ final class BossWeekManager
         running = false;
         pending.clear();
         requestInFlight = false;
+        rosterSyncInFlight = false;
         if (serviceHttp != null)
         {
             MennicaNetwork.cancelCalls(serviceHttp, this);
             serviceHttp = null;
+        }
+    }
+
+    void onGameTick()
+    {
+        if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled())
+        {
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        synchronized (this)
+        {
+            if (!running || serviceHttp == null || requestInFlight || rosterSyncInFlight
+                || !pending.isEmpty() || now < nextRosterSyncAt)
+            {
+                return;
+            }
+        }
+
+        String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
+        String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
+        List<String> members = getMennicaMembers(nick);
+        if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
+            || nick == null || nick.trim().isEmpty() || members == null)
+        {
+            return;
+        }
+
+        synchronized (this)
+        {
+            if (!running || serviceHttp == null || requestInFlight || rosterSyncInFlight
+                || !pending.isEmpty() || now < nextRosterSyncAt)
+            {
+                return;
+            }
+            rosterSyncInFlight = true;
+            nextRosterSyncAt = now + ROSTER_SYNC_INTERVAL_MS;
+            Request request = MennicaNetwork.request(this)
+                .url(MennicaNetwork.BASE + "/api/boss-week/session")
+                .header("Content-Type", "application/json")
+                .post(RequestBody.create(JSON, gson.toJson(sessionPayload(token, nick.trim(), members))))
+                .build();
+            serviceHttp.newCall(request).enqueue(new okhttp3.Callback()
+            {
+                @Override
+                public void onFailure(Call call, IOException exception)
+                {
+                    log.debug("Boss week roster sync failed", exception);
+                    finishRosterSync();
+                }
+
+                @Override
+                public void onResponse(Call call, Response response) throws IOException
+                {
+                    try (Response closeable = response)
+                    {
+                        if (!closeable.isSuccessful())
+                        {
+                            log.debug("Boss week roster sync rejected with HTTP {}", closeable.code());
+                        }
+                    }
+                    finally
+                    {
+                        finishRosterSync();
+                    }
+                }
+            });
+        }
+    }
+
+    private void finishRosterSync()
+    {
+        synchronized (this)
+        {
+            rosterSyncInFlight = false;
+            drain();
         }
     }
 
@@ -75,7 +160,10 @@ final class BossWeekManager
         String message = event.getMessage();
         if (message == null) return;
         Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).trim());
-        if (!matcher.matches() || !isMennicaMember()) return;
+        if (!matcher.matches()) return;
+        String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
+        List<String> members = getMennicaMembers(nick);
+        if (members == null) return;
 
         int kc;
         try
@@ -89,14 +177,13 @@ final class BossWeekManager
         if (kc < 1) return;
 
         String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
-        String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
         if (token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
             || nick == null || nick.trim().isEmpty())
         {
             return;
         }
 
-        KillEvent kill = new KillEvent(token, nick.trim(), matcher.group(1), kc, System.currentTimeMillis());
+        KillEvent kill = new KillEvent(token, nick.trim(), matcher.group(1), kc, System.currentTimeMillis(), members);
         synchronized (this)
         {
             if (!running || pending.size() >= MAX_PENDING) return;
@@ -109,21 +196,49 @@ final class BossWeekManager
         }
     }
 
-    private boolean isMennicaMember()
+    private List<String> getMennicaMembers(String nick)
     {
         ClanSettings settings = client.getClanSettings();
         if (settings == null || settings.getName() == null
-            || !"mennica".equals(settings.getName().trim().toLowerCase(Locale.ROOT)))
+            || !"mennica".equals(settings.getName().trim().toLowerCase(Locale.ROOT))
+            || nick == null || settings.findMember(nick) == null)
         {
-            return false;
+            return null;
         }
-        String nick = client.getLocalPlayer() == null ? null : client.getLocalPlayer().getName();
-        return nick != null && settings.findMember(nick) != null;
+
+        List<ClanMember> clanMembers = settings.getMembers();
+        if (clanMembers == null || clanMembers.isEmpty() || clanMembers.size() > 500)
+        {
+            return null;
+        }
+
+        List<String> members = new ArrayList<>(clanMembers.size());
+        boolean localPlayerIncluded = false;
+        for (ClanMember member : clanMembers)
+        {
+            if (member == null || member.getName() == null) return null;
+            String name = member.getName().replace('\\u00a0', ' ').trim();
+            if (!name.matches("[A-Za-z0-9 _-]{1,12}")) return null;
+            members.add(name);
+            if (name.equalsIgnoreCase(nick.trim())) localPlayerIncluded = true;
+        }
+        return localPlayerIncluded ? members : null;
+    }
+
+    private JsonObject sessionPayload(String token, String nick, List<String> members)
+    {
+        JsonObject session = new JsonObject();
+        session.addProperty("token", token);
+        session.addProperty("player", nick);
+        session.addProperty("clan", "Mennica");
+        session.addProperty("member", true);
+        session.add("members", gson.toJsonTree(members));
+        return session;
     }
 
     private synchronized void drain()
     {
-        if (!running || requestInFlight || pending.isEmpty()) return;
+        if (!running || requestInFlight || rosterSyncInFlight || pending.isEmpty()) return;
         requestInFlight = true;
         KillEvent kill = pending.peekFirst();
         if (!config.enabled() || !config.connectToWebsite() || !config.bossWeekTrackingEnabled()
@@ -133,11 +248,7 @@ final class BossWeekManager
             return;
         }
 
-        JsonObject session = new JsonObject();
-        session.addProperty("token", kill.token);
-        session.addProperty("player", kill.player);
-        session.addProperty("clan", "Mennica");
-        session.addProperty("member", true);
+        JsonObject session = sessionPayload(kill.token, kill.player, kill.members);
         Request request = MennicaNetwork.request(this)
             .url(MennicaNetwork.BASE + "/api/boss-week/session")
             .header("Content-Type", "application/json")
@@ -249,14 +360,16 @@ final class BossWeekManager
         private final String boss;
         private final int kc;
         private final long timestamp;
+        private final List<String> members;
 
-        private KillEvent(String token, String player, String boss, int kc, long timestamp)
+        private KillEvent(String token, String player, String boss, int kc, long timestamp, List<String> members)
         {
             this.token = token;
             this.player = player;
             this.boss = boss;
             this.kc = kc;
             this.timestamp = timestamp;
+            this.members = new ArrayList<>(members);
         }
 
         private boolean sameKill(KillEvent other)
