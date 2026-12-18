@@ -951,7 +951,7 @@ public class MennicaRadioPlugin extends Plugin
     }
 
     @Subscribe
-    public void onRosterGameStateChanged(net.runelite.api.events.GameStateChanged event)
+    public void onGameStateChanged(net.runelite.api.events.GameStateChanged event)
     {
         clanRosterSync.onState(event.getGameState());
     }
