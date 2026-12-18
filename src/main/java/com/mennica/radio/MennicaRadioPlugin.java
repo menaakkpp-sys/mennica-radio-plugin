@@ -914,6 +914,7 @@ public class MennicaRadioPlugin extends Plugin
     public void onGameTick(net.runelite.api.events.GameTick event)
     {
         updateRadioPlayerNick();
+        bossWeekManager.onGameTick();
     }
 
     private void updateRadioPlayerNick()
