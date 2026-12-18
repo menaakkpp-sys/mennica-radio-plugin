@@ -312,6 +312,7 @@ public class MennicaRadioPlugin extends Plugin
         clanAchievementManager.shutDown();
         bossWeekManager.stop();
         clanRosterSync.stop();
+        clientThread.invoke(() -> { if (rosterSyncButton != null) { rosterSyncButton.setHidden(true); rosterSyncButton.setOnOpListener((Object[]) null); } rosterSyncButton = null; rosterSyncParent = null; });
         if (scheduler != null)
         {
             scheduler.shutdownNow();
@@ -946,12 +947,31 @@ public class MennicaRadioPlugin extends Plugin
     {
         updateRadioPlayerNick();
         clanRosterSync.tick(pairingToken);
+        ensureRosterSyncButton();
     }
 
     @Subscribe
     public void onGameStateChanged(net.runelite.api.events.GameStateChanged event)
     {
         clanRosterSync.onState(event.getGameState());
+    }
+
+    private net.runelite.api.widgets.Widget rosterSyncButton;
+    private net.runelite.api.widgets.Widget rosterSyncParent;
+
+    private void ensureRosterSyncButton()
+    {
+        net.runelite.api.widgets.Widget parent = client.getWidget(693, 3);
+        if (parent == null || parent.isHidden()) { rosterSyncParent = null; rosterSyncButton = null; return; }
+        if (parent == rosterSyncParent && rosterSyncButton != null && parent.getChild(rosterSyncButton.getIndex()) == rosterSyncButton) return;
+        rosterSyncParent = parent;
+        rosterSyncButton = parent.createChild(-1, net.runelite.api.widgets.WidgetType.TEXT);
+        rosterSyncButton.setOriginalWidth(54).setOriginalHeight(18).setOriginalX(Math.max(0, parent.getWidth()-82)).setOriginalY(2);
+        rosterSyncButton.setText("SYNC").setTextColor(0xff981f).setFontId(495).setTextShadowed(true);
+        rosterSyncButton.setAction(0, "Synchronizuj klan");
+        rosterSyncButton.setHasListener(true);
+        rosterSyncButton.setOnOpListener((net.runelite.api.widgets.JavaScriptCallback) event -> clanRosterSync.requestSync(pairingToken));
+        rosterSyncButton.revalidate();
     }
 
     private void updateRadioPlayerNick()

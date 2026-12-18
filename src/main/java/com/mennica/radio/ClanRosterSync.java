@@ -41,7 +41,9 @@ final class ClanRosterSync
     @Inject private OkHttpClient http;
     private OkHttpClient serviceHttp;
     private boolean running;
-    private boolean finished;
+    private volatile boolean finished;
+    private boolean requested;
+    @Inject private net.runelite.client.callback.ClientThread clientThread;
     private int attempts;
     private String previous;
     private String sessionToken = "";
@@ -71,6 +73,7 @@ final class ClanRosterSync
     private void resetLogin()
     {
         finished = false;
+        requested = false;
         attempts = 0;
         previous = null;
     }
@@ -85,6 +88,22 @@ final class ClanRosterSync
         }
     }
 
+    void requestSync(String token)
+    {
+        if (!running || requested) return;
+        if (!config.connectToWebsite() || token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) { report("Najpierw połącz plugin ze stroną Mennicy."); return; }
+        sessionToken = token;
+        resetLogin();
+        requested = true;
+        report("Synchronizacja klanu: odczyt listy…");
+    }
+
+    private void report(String message)
+    {
+        LOG.info(message);
+        clientThread.invoke(() -> client.addChatMessage(net.runelite.api.ChatMessageType.CONSOLE, "", message, null));
+    }
+
     void tick(String token)
     {
         if (!running) return;
@@ -95,7 +114,7 @@ final class ClanRosterSync
             resetLogin();
             sessionToken = activeToken;
         }
-        if (finished || !config.connectToWebsite()
+        if (!requested || finished || !config.connectToWebsite()
             || token == null || !token.matches("[A-Za-z0-9_-]{40,60}")
             || MennicaNetwork.serverBase(config.serverUrl()).isEmpty()
             || client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null) return;
@@ -104,7 +123,9 @@ final class ClanRosterSync
         if (++attempts > MAX_WAIT_TICKS)
         {
             finished = true;
+            requested = false;
             previous = null;
+            report("SYNC: nie udało się odczytać pełnej listy klanu Polska.");
             return;
         }
         String snapshot;
@@ -136,13 +157,15 @@ final class ClanRosterSync
         {
             @Override public void onFailure(Call call, IOException exception)
             {
-                if (!call.isCanceled()) LOG.debug("Clan roster sync unavailable");
+                clientThread.invoke(() -> { if (!call.isCanceled() && running && token.equals(sessionToken)) { requested = false; report("SYNC: błąd połączenia ze stroną."); } });
             }
             @Override public void onResponse(Call call, Response response)
             {
                 try (Response closed = response)
                 {
-                    if (!closed.isSuccessful()) LOG.debug("Clan roster sync declined: HTTP {}", closed.code());
+                    final int code = closed.code();
+                    final boolean ok = closed.isSuccessful();
+                    clientThread.invoke(() -> { if (!call.isCanceled() && running && token.equals(sessionToken)) { requested = false; report(ok ? "SYNC: lista klanowiczów zapisana." : "SYNC: serwer odrzucił listę (HTTP " + code + ")."); } });
                 }
             }
         });
