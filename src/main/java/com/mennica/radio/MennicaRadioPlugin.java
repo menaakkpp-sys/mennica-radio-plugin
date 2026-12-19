@@ -1277,7 +1277,7 @@ public class MennicaRadioPlugin extends Plugin
                         && lastDiscordEventId == discordCursor)
                         applySnapshotSection(RadioSnapshotProtocol.section(streams,"discordEvents"), MennicaRadioPlugin.this::applyDiscordEvents);
                 }
-                catch (RuntimeException | IOException exception)
+                catch (RuntimeException exception)
                 {
                     if (running && epoch == snapshotEpoch.get()) snapshotFailed();
                     log.debug("Invalid MENNICA Radio snapshot response", exception);
