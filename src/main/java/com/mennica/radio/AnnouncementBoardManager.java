@@ -42,6 +42,8 @@ public class AnnouncementBoardManager
     private long skinWaitStarted;
     private volatile boolean sessionActive, autoHandled;
     private volatile long sessionEpoch, cofferRefreshAt;
+    private final java.util.concurrent.atomic.AtomicBoolean cofferInFlight = new java.util.concurrent.atomic.AtomicBoolean();
+    private final MennicaRadioPlugin.RetryGate cofferRetry = new MennicaRadioPlugin.RetryGate(15000L);
     private volatile String cofferValue;
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AnnouncementBoardManager.class);
     private long skinRetry;
@@ -270,7 +272,7 @@ public class AnnouncementBoardManager
         if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null)return;
         long now = System.currentTimeMillis();
         if (!open && !loading && now >= retryAfter && shouldAutoOpen(autoHandled, config.announcementBoardDaily(), today(), settings.getConfiguration("mennica-radio", "announcementBoardLastDay")))load(false);
-        else if (open && !loading && now >= cofferRefreshAt)
+        else if (open && !loading && now >= cofferRefreshAt && cofferRetry.ready(Long.toString(sessionEpoch), now) && cofferInFlight.compareAndSet(false, true))
         {
             cofferRefreshAt = now+15000;
             final long epoch = sessionEpoch;
@@ -279,14 +281,16 @@ public class AnnouncementBoardManager
                 try
                 {
                     String value = fetchCoffer();
+                    cofferRetry.success(Long.toString(epoch));
                     clientThread.invoke(() ->
                     {
                         if (running && sessionEpoch == epoch)cofferValue = value;
                     });
                 } catch (Exception e)
                 {
+                    cofferRetry.failed(Long.toString(epoch), e instanceof CofferHttpException ? ((CofferHttpException)e).retryAfter : null, System.currentTimeMillis());
                     LOG.debug("[Announcement board] Coffer refresh unavailable", e);
-                }
+                } finally { cofferInFlight.set(false); }
             });
         }
     }
@@ -307,12 +311,16 @@ public class AnnouncementBoardManager
         }
         resetOpen();
     }
+    private static final class CofferHttpException extends java.io.IOException {
+        final String retryAfter;
+        CofferHttpException(int code, String retryAfter) { super("Coffer HTTP " + code); this.retryAfter = retryAfter; }
+    }
     /** Fetch the public balance without sending character information. */
     private String fetchCoffer() throws Exception
     {
         try (Response response = serviceHttp.newCall(MennicaNetwork.request(this).url("https://miednica.site/api/clan-coffer").build()).execute())
         {
-            if (!response.isSuccessful() || response.body() == null)throw new java.io.IOException("Coffer HTTP "+response.code());
+            if (!response.isSuccessful() || response.body() == null)throw new CofferHttpException(response.code(), response.header("Retry-After"));
             JsonObject data = gson.fromJson(response.body().string(), JsonObject.class);
             JsonElement value = data == null?null:data.get("value");
             if (value == null)throw new java.io.IOException("Invalid coffer response");
