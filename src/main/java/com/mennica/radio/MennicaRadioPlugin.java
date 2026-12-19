@@ -917,25 +917,51 @@ public class MennicaRadioPlugin extends Plugin
         if (running) notifyUser("Radio rozlaczone. Cofniecie tokena zostanie potwierdzone przez serwer.");
     }
 
+    private final RetryGate pairingRetry = new RetryGate(2000L);
+    private final RetryGate revocationRetry = new RetryGate(5000L);
+
+    static final class RetryGate {
+        private final long base;
+        private String key;
+        private int failures;
+        private long deadline;
+        RetryGate(long base) { this.base = base; }
+        synchronized boolean ready(String token, long now) {
+            if (!token.equals(key)) { key = token; failures = 0; deadline = 0; }
+            return now >= deadline;
+        }
+        synchronized void failed(String token, String header, long now) {
+            if (!token.equals(key)) return;
+            failures = Math.min(5, failures + 1);
+            deadline = Math.max(now + Math.min(60000L, base << failures), retryAfterDeadline(header, now));
+        }
+        synchronized void success(String token) {
+            if (token.equals(key)) { failures = 0; deadline = 0; }
+        }
+    }
+
     /** Retry the first queued token without requiring an active radio pairing. */
     private void pollRevocations()
     {
         if (!running || !revokeInFlight.compareAndSet(false,true)) return;
         String token = config.revocationTokens().split(",")[0];
         if (!token.matches("[A-Za-z0-9_-]{40,60}")) { revokeInFlight.set(false); return; }
+        if (!revocationRetry.ready(token, System.currentTimeMillis())) { revokeInFlight.set(false); return; }
         JsonObject body = new JsonObject();
         body.addProperty("token",token);
         Request request = MennicaNetwork.request(this).url(MennicaNetwork.BASE+"/api/radio/plugin/pair/revoke")
             .post(RequestBody.create(MediaType.parse("application/json"),gson.toJson(body))).build();
         serviceHttp.newCall(request).enqueue(new Callback()
         {
-            @Override public void onFailure(Call call,IOException exception) { revokeInFlight.set(false); }
+            @Override public void onFailure(Call call,IOException exception) { revocationRetry.failed(token, null, System.currentTimeMillis()); revokeInFlight.set(false); }
             @Override public void onResponse(Call call,Response response) throws IOException
             {
                 try (Response closeable=response)
                 {
+                    if (!closeable.isSuccessful()) revocationRetry.failed(token, closeable.header("Retry-After"), System.currentTimeMillis());
                     if (closeable.isSuccessful())
                     {
+                        revocationRetry.success(token);
                         synchronized (MennicaRadioPlugin.this)
                         {
                             java.util.Set<String> tokens = new java.util.LinkedHashSet<>(java.util.Arrays.asList(config.revocationTokens().split(",")));
@@ -1107,6 +1133,7 @@ public class MennicaRadioPlugin extends Plugin
             pairingFailed(expectedToken,"Website pairing expired. Try connecting again.");
             return;
         }
+        if (!pairingRetry.ready(expectedToken, System.currentTimeMillis())) return;
         String base = MennicaNetwork.serverBase(config.serverUrl());
         if (!base.startsWith("https://"))
         {
@@ -1124,6 +1151,7 @@ public class MennicaRadioPlugin extends Plugin
             @Override
             public void onFailure(Call call, IOException exception)
             {
+                pairingRetry.failed(expectedToken, null, System.currentTimeMillis());
                 pairStatusInFlight.set(false);
                 log.debug("RuneLite pairing status request failed", exception);
             }
@@ -1141,9 +1169,12 @@ public class MennicaRadioPlugin extends Plugin
                     }
                     if (!closeable.isSuccessful() || closeable.body() == null)
                     {
+                        pairingRetry.failed(expectedToken, closeable.header("Retry-After"), System.currentTimeMillis());
                         return;
                     }
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
+                    if (payload == null || !payload.has("confirmed")) { pairingRetry.failed(expectedToken, null, System.currentTimeMillis()); return; }
+                    pairingRetry.success(expectedToken);
                     if (payload != null && payload.has("confirmed") && payload.get("confirmed").getAsBoolean())
                     {
                         synchronized (MennicaRadioPlugin.this)
@@ -1160,6 +1191,7 @@ public class MennicaRadioPlugin extends Plugin
                 }
                 catch (RuntimeException exception)
                 {
+                    pairingRetry.failed(expectedToken, null, System.currentTimeMillis());
                     log.debug("Invalid RuneLite pairing response", exception);
                 }
                 finally
