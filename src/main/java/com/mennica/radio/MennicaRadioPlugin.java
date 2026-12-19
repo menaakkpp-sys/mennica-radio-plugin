@@ -1237,6 +1237,7 @@ public class MennicaRadioPlugin extends Plugin
                     {
                         if (requestedToken.equals(pairingToken)) pairedBrowserActive = false;
                         snapshotFailed();
+                        snapshotRetryAfter = Math.max(snapshotRetryAfter, retryAfterDeadline(closeable.header("Retry-After"), System.currentTimeMillis()));
                         return;
                     }
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
@@ -1295,6 +1296,22 @@ public class MennicaRadioPlugin extends Plugin
         if (data == null) return;
         try { consumer.accept(data); }
         catch (RuntimeException exception) { log.debug("Invalid MENNICA Radio snapshot section", exception); }
+    }
+
+    static long retryAfterDeadline(String value, long now)
+    {
+        if (value == null) return now;
+        String raw = value.trim();
+        try
+        {
+            if (raw.matches("[0-9]+"))
+            {
+                java.math.BigInteger deadline = new java.math.BigInteger(raw).multiply(java.math.BigInteger.valueOf(1000L)).add(java.math.BigInteger.valueOf(now));
+                return deadline.min(java.math.BigInteger.valueOf(Long.MAX_VALUE)).longValue();
+            }
+            return Math.max(now, java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli());
+        }
+        catch (RuntimeException invalid) { return now; }
     }
 
     private void snapshotFailed()
