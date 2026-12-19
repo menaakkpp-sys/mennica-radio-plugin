@@ -183,6 +183,8 @@ public class PartyFinderManager
     }
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> pollTask;
+    private long listRetryAt;
+    private int listFailures;
     private NavigationButton navigation;
     private PluginPanel panel;
     private JPanel list, creationForm;
@@ -477,6 +479,10 @@ public class PartyFinderManager
         Request req = MennicaNetwork.request(this).url("https://miednica.site/api/party-finder").post(RequestBody.create(MediaType.parse("application/json"), gson.toJson(body))).build();
         try (Response response = serviceHttp.newCall(req).execute())
         {
+            if ("list".equals(action) && !response.isSuccessful()) {
+                listFailed(response.header("Retry-After"));
+                return new ApiResult(response.code(), null);
+            }
             JsonObject json = response.body() == null?null:gson.fromJson(response.body().string(), JsonObject.class);
             return new ApiResult(response.code(), json);
         }
@@ -504,9 +510,16 @@ public class PartyFinderManager
         }
     }
     /** Handle the API response and refresh the organizer/member state. */
+    private void listFailed(String retryAfter) {
+        long now = System.currentTimeMillis();
+        listFailures = Math.min(4, listFailures + 1);
+        listRetryAt = Math.max(now + Math.min(60000L, 5000L << listFailures), MennicaRadioPlugin.retryAfterDeadline(retryAfter, now));
+    }
     private void request(String action, String id, String activity, int capacity, String name, int selectedWorld)
     {
         if (!running || !config.partyFinderEnabled())return;
+        boolean listing = "list".equals(action);
+        if (listing && System.currentTimeMillis() < listRetryAt) return;
         try
         {
             if (inParty && ("join".equals(action) || "create".equals(action)))
@@ -521,7 +534,8 @@ public class PartyFinderManager
                 return;
             }
             JsonArray parties = result.parties();
-            if (parties == null)return;
+            if (parties == null) { if (listing) listFailed(null); return; }
+            if (listing) { listFailures = 0; listRetryAt = 0; }
             ownsRecruitment = false;
             for (JsonElement element : parties) if (element.getAsJsonObject().get("owned").getAsBoolean())
             {
@@ -531,6 +545,7 @@ public class PartyFinderManager
             publish(parties);
         } catch (Exception e)
         {
+            if (listing) listFailed(null);
             showStatus("Brak polaczenia z Party Finder");
         }
     }

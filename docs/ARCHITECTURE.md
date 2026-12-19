@@ -122,3 +122,10 @@ QuestJournalSkin reads journal definitions from the installed game cache, suppor
 
 ## Paired clan roster synchronization
 Pairing enables one complete Polska clan roster snapshot after pairing and once per game login (names and rank titles only). No separate toggle, presence data, periodic server polling or retries. The website accepts writes from every active pairing token; unpairing revokes access. Existing paired users should re-pair to acknowledge the expanded disclosure before release. See docs/CLAN-ROSTER-SYNC.md.
+
+
+## Radio snapshot optimization branch
+`RadioSnapshotProtocol` is a pure JSON protocol helper. `MennicaRadioPlugin` runs one 5-second read, demultiplexes successful sections into the existing extracted response handlers, rejects late snapshot results after shutdown or pairing changes, and guards vote updates against overlapping manual SKIP. Existing handlers and schedules remain available only for explicit old-server fallback. The branch does not add any game data, permissions, or outgoing chat messages.
+
+
+`RadioPlaybackProgress` owns the pure local overlay interpolation calculation. It bounds guesses between browser heartbeats, and does not issue requests. The 30-second ceiling matches the 15-second website heartbeat and 5-second snapshot job; paused and invalid samples do not advance.
