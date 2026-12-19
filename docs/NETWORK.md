@@ -35,3 +35,7 @@ Never log secret-bearing payloads. Do not bypass the fixed origin or redirect po
 
 ## Paired clan roster synchronization
 Pairing enables one complete Polska clan roster snapshot after pairing and once per game login (names and rank titles only). No separate toggle, presence data, periodic server polling or retries. The website accepts writes from every active pairing token; unpairing revokes access. Existing paired users should re-pair to acknowledge the expanded disclosure before release. See docs/CLAN-ROSTER-SYNC.md.
+
+
+## Optimization branch: radio snapshot
+`POST /api/radio/plugin/snapshot` replaces six periodic radio reads with one 5-second job (12 requests/min in steady state, compared with up to 102/min). Track and event streams are requested only with radio notifications enabled; listener and Discord cursors retain their individual setting gates. The pairing token and changed nickname are included only with explicit website consent; with notifications disabled a paired client requests status only. Initial cursor -1 and pagination semantics remain unchanged. A snapshot has independent section statuses so a failed feed does not suppress working sections. Manual SKIP and pairing/revocation routes are independent. Snapshot requests are owner-tagged and non-overlapping; transient errors back off to 60 seconds. Only an explicit HTTP 404, 405 or 501 switches back to the original polling schedules for that plugin session. Requires the matching backend before savings occur; no production deployment or Plugin Hub submission.
