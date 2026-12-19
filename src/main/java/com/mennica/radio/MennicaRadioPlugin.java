@@ -1576,14 +1576,8 @@ public class MennicaRadioPlugin extends Plugin
                 g.drawString(fittedTitle, padding, textY);
                 if (config.trackProgressOverlayEnabled())
                 {
-                    double duration = currentTrackDuration;
-                    double position = currentTrackPosition;
-                    if (currentTrackPlaying && currentTrackProgressUpdatedAt > 0L)
-                    {
-                        double elapsed = Math.max(0D, (System.currentTimeMillis() - currentTrackProgressUpdatedAt) / 1000D);
-                        position += Math.min(5D, elapsed);
-                    }
-                    float progress = duration > 0D ? (float) Math.max(0D, Math.min(1D, position / duration)) : 0F;
+                    float progress = RadioPlaybackProgress.fraction(currentTrackDuration, currentTrackPosition,
+                        currentTrackPlaying, currentTrackProgressUpdatedAt, System.currentTimeMillis());
                     int filledWidth = Math.round(textWidth * progress);
                     if (filledWidth > 0)
                     {
@@ -2527,4 +2521,5 @@ public class MennicaRadioPlugin extends Plugin
         return configManager.getConfig(MennicaRadioConfig.class);
     }
 }
+
 
