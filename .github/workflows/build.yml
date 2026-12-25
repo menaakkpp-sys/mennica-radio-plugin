@@ -1,15 +1,19 @@
-name: Build and publish Radio Mennica
+name: Build and test Radio Mennica
 
 on:
   push:
-    branches: [main, party-finder, plugin-hub-ready, plugin-hub-full]
+    branches:
+      - main
+      - 'optimization/**'
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -17,44 +21,29 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "11"
+          java-version: '11'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: '8.7'
       - name: Compile and test
         run: gradle clean build
-      - name: Verify plugin JAR
+      - name: Verify JAR
         run: test -s build/libs/mennica-radio.jar
-      - name: Upload build artifact
+      - name: Upload compiled JAR
         uses: actions/upload-artifact@v4
         with:
           name: radio-mennica
           path: build/libs/mennica-radio.jar
           if-no-files-found: error
           retention-days: 30
-
-  publish:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download plugin JAR
-        uses: actions/download-artifact@v4
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: radio-mennica
-          path: dist
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Radio Mennica - build ${{ github.run_number }}
-          body: |
-            Automatyczna kompilacja pluginu Radio Mennica z gałęzi main.
-            Commit: ${{ github.sha }}
-          files: dist/mennica-radio.jar
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          make_latest: true
+          name: test-reports
+          path: |
+            build/test-results/test/
+            build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 30

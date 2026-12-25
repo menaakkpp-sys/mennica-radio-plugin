@@ -43,6 +43,15 @@ public class AnnouncementBoardManager
     private volatile boolean sessionActive, autoHandled;
     private volatile long sessionEpoch, cofferRefreshAt;
     private volatile String cofferValue;
+    private volatile PluginNotificationSocket cofferSocket;
+    void setCofferSocket(PluginNotificationSocket socket){cofferSocket=socket;}
+    private boolean cofferPushActive;
+    private int cofferFailures;
+    private long cofferUpdatedAt=-1;
+    private void applyCoffer(PluginNotificationSocket.CofferSnapshot snapshot){
+        if(snapshot!=null && snapshot.updatedAt>=cofferUpdatedAt){cofferUpdatedAt=snapshot.updatedAt;cofferValue=snapshot.value;}
+    }
+
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AnnouncementBoardManager.class);
     private long skinRetry;
     private boolean showingList;
@@ -55,6 +64,7 @@ public class AnnouncementBoardManager
     private net.runelite.client.input.MouseWheelListener wheel;
     private net.runelite.client.input.KeyListener keys;
     private volatile boolean open, running, loading, requestedOpen;
+    private volatile boolean worldReady;
     private volatile long openedAt, retryAfter;
     private volatile String error = "";
     private volatile java.util.List<JsonObject> events = Collections.emptyList();
@@ -77,6 +87,8 @@ public class AnnouncementBoardManager
     {
         serviceHttp = MennicaNetwork.client(http);
         running = true;
+        worldReady = false;
+        resetOpen();
         skinReady = false;
         displayedFrame = false;
         dailyPending = false;
@@ -86,7 +98,9 @@ public class AnnouncementBoardManager
         autoHandled = false;
         sessionEpoch++;
         cofferRefreshAt = 0;
+        cofferFailures = 0;
         cofferValue = null;
+        cofferUpdatedAt = -1;
         retryAfter = 0;
         skin = new QuestJournalSkin(client);
         eventBus.register(this);
@@ -126,7 +140,7 @@ public class AnnouncementBoardManager
             {
                 synchronized (hits)
                 {
-                    if (e.getButton() != MouseEvent.BUTTON1 || !config.announcementBoardEnabled())return e;
+                    if (!acceptsInput() || !open || e.getButton() != MouseEvent.BUTTON1)return e;
                     captured = false;
                     if (open && scrollbarThumb.contains(e.getPoint()) && maxScroll>0)
                     {
@@ -140,6 +154,7 @@ public class AnnouncementBoardManager
                         captured = true;
                         e.consume();
                         h.getValue().run();
+                        captured = true; // Consume the remainder of this explicit board click.
                         return e;
                     }
                     if (open && header.contains(e.getPoint()))
@@ -158,6 +173,9 @@ public class AnnouncementBoardManager
             }
             @Override public MouseEvent mouseDragged(MouseEvent e)
             {
+                synchronized (hits)
+                {
+                if (!acceptsInput()) { clearInput(); return e; }
                 if (scrollGrab >= 0)
                 {
                     int range = scrollbarTrack.height-scrollbarThumb.height;
@@ -170,9 +188,13 @@ public class AnnouncementBoardManager
                     e.consume();
                 } else if (captured)e.consume();
                 return e;
+                }
             }
             @Override public MouseEvent mouseReleased(MouseEvent e)
             {
+                synchronized (hits)
+                {
+                if (!acceptsInput()) { clearInput(); return e; }
                 scrollGrab = -1;
                 if (dragOffset != null)
                 {
@@ -182,22 +204,27 @@ public class AnnouncementBoardManager
                 }
                 if (captured)e.consume();
                 return e;
+                }
             }
             @Override public MouseEvent mouseClicked(MouseEvent e)
             {
+                synchronized (hits)
+                {
+                if (!acceptsInput()) { clearInput(); return e; }
                 if (captured)
                 {
                     captured = false;
                     e.consume();
                 }
                 return e;
+                }
             }
         };
         wheel = e ->
         {
             synchronized (hits)
             {
-                if (open && frame.contains(e.getPoint()))
+                if (acceptsInput() && open && frame.contains(e.getPoint()))
                 {
                     scroll(e.getWheelRotation()*42);
                     e.consume();
@@ -209,7 +236,7 @@ public class AnnouncementBoardManager
         {
             public void keyPressed(KeyEvent e)
             {
-                if (open && e.getKeyCode() == KeyEvent.VK_ESCAPE)
+                if (acceptsInput() && open && e.getKeyCode() == KeyEvent.VK_ESCAPE)
                 {
                     close();
                     e.consume();
@@ -235,10 +262,41 @@ public class AnnouncementBoardManager
     {
         return showEmpty || eventCount>0 || (coffer != null && !coffer.isEmpty());
     }
+    /** The welcome interface can be visible even when the game reports LOGGED_IN. */
+    private boolean isWorldReady()
+    {
+        if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null) return false;
+        net.runelite.api.widgets.Widget welcome = client.getWidget(net.runelite.api.gameval.InterfaceID.WelcomeScreen.UNIVERSE);
+        return welcome == null || welcome.isHidden();
+    }
+
+    private boolean acceptsInput()
+    {
+        return running && worldReady && config.announcementBoardEnabled();
+    }
+
+    private void clearInput()
+    {
+        synchronized (hits)
+        {
+            hits.clear();
+            frame = new Rectangle();
+            header = new Rectangle();
+            contentArea = new Rectangle();
+            scrollbarTrack = new Rectangle();
+            scrollbarThumb = new Rectangle();
+            scrollGrab = -1;
+            dragOffset = null;
+            captured = false;
+        }
+    }
+
     /** Track login boundaries independently of world hops. */
     private void updateSession()
     {
         GameState state = client.getGameState();
+        worldReady = isWorldReady();
+        if (!worldReady) clearInput();
         if (state == GameState.LOGIN_SCREEN || state == GameState.LOGIN_SCREEN_AUTHENTICATOR)
         {
             if (sessionActive)
@@ -249,7 +307,7 @@ public class AnnouncementBoardManager
                 retryAfter = 0;
                 resetOpen();
             }
-        } else if (state == GameState.LOGGED_IN && client.getLocalPlayer() != null && !sessionActive)
+        } else if (worldReady && !sessionActive)
         {
             sessionActive = true;
             autoHandled = false;
@@ -267,28 +325,43 @@ public class AnnouncementBoardManager
             resetOpen();
             return;
         }
-        if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null)return;
+        if (!worldReady)return;
         long now = System.currentTimeMillis();
         if (!open && !loading && now >= retryAfter && shouldAutoOpen(autoHandled, config.announcementBoardDaily(), today(), settings.getConfiguration("mennica-radio", "announcementBoardLastDay")))load(false);
-        else if (open && !loading && now >= cofferRefreshAt)
+        else if (open && !loading)
         {
-            cofferRefreshAt = now+15000;
+            PluginNotificationSocket socket=cofferSocket;
+            boolean pushed=socket!=null && socket.cofferReady();
+            PluginNotificationSocket.CofferSnapshot snapshot=pushed?socket.cofferSnapshot():null;
+            if(pushed)applyCoffer(snapshot);
+            if(cofferPushActive!=pushed){cofferPushActive=pushed;cofferFailures=0;cofferRefreshAt=pushed&&snapshot!=null?now+900000:0;}
+            if(now>=cofferRefreshAt)refreshCoffer(now,pushed);
+        }
+    }
+    private void refreshCoffer(long now,boolean pushed)
+        {
+            cofferRefreshAt = now+(pushed?900000:15000);
             final long epoch = sessionEpoch;
             executor.execute(() ->
             {
                 try
                 {
-                    String value = fetchCoffer();
+                    PluginNotificationSocket.CofferSnapshot value = fetchCoffer();
                     clientThread.invoke(() ->
                     {
-                        if (running && sessionEpoch == epoch)cofferValue = value;
+                        if (running && sessionEpoch == epoch) { applyCoffer(value); cofferFailures=0; }
                     });
                 } catch (Exception e)
                 {
+                    clientThread.invoke(() -> {
+                        if (running && sessionEpoch == epoch && cofferPushActive == pushed && !pushed) {
+                            cofferFailures=Math.min(4,cofferFailures+1);
+                            cofferRefreshAt=Math.max(cofferRefreshAt,System.currentTimeMillis()+(15000L << cofferFailures));
+                        }
+                    });
                     LOG.debug("[Announcement board] Coffer refresh unavailable", e);
                 }
             });
-        }
     }
     private void resetOpen()
     {
@@ -297,6 +370,7 @@ public class AnnouncementBoardManager
         dailyPending = false;
         displayedFrame = false;
         skinWaitStarted = 0;
+        clearInput();
     }
     private void close()
     {
@@ -308,7 +382,7 @@ public class AnnouncementBoardManager
         resetOpen();
     }
     /** Fetch the public balance without sending character information. */
-    private String fetchCoffer() throws Exception
+    private PluginNotificationSocket.CofferSnapshot fetchCoffer() throws Exception
     {
         try (Response response = serviceHttp.newCall(MennicaNetwork.request(this).url("https://miednica.site/api/clan-coffer").build()).execute())
         {
@@ -316,13 +390,14 @@ public class AnnouncementBoardManager
             JsonObject data = gson.fromJson(response.body().string(), JsonObject.class);
             JsonElement value = data == null?null:data.get("value");
             if (value == null)throw new java.io.IOException("Invalid coffer response");
-            return value.isJsonNull()?null:value.getAsString();
+            JsonElement ts=data.get("updated_at");
+            return new PluginNotificationSocket.CofferSnapshot(value.isJsonNull()?null:value.getAsString(),ts==null||ts.isJsonNull()?0:ts.getAsLong());
         }
     }
     /** Fetch calendar and coffer independently; apply only results for the current session. */
     private synchronized void load(boolean manual)
     {
-        if (!running || !config.announcementBoardEnabled() || executor == null || executor.isShutdown())return;
+        if (!running || !isWorldReady() || !config.announcementBoardEnabled() || executor == null || executor.isShutdown())return;
         if (manual)
         {
             requestedOpen = true;
@@ -338,12 +413,14 @@ public class AnnouncementBoardManager
         final long epoch = sessionEpoch;
         executor.execute(() ->
         {
-            String fetchedCoffer = null;
+            PluginNotificationSocket.CofferSnapshot fetchedCoffer = null;
             boolean cofferOk = false, calendarOk = false;
             java.util.List<JsonObject> result = new ArrayList<>();
             try
             {
-                fetchedCoffer = fetchCoffer();
+                PluginNotificationSocket socket=cofferSocket;
+                fetchedCoffer = !manual && socket!=null && socket.cofferReady()?socket.cofferSnapshot():null;
+                if(fetchedCoffer==null) fetchedCoffer = fetchCoffer();
                 cofferOk = true;
             } catch (Exception e)
             {
@@ -364,14 +441,14 @@ public class AnnouncementBoardManager
                 LOG.debug("[Announcement board] Calendar unavailable", e);
             }
             final boolean gotCoffer = cofferOk, gotCalendar = calendarOk;
-            final String nextCoffer = fetchedCoffer;
+            final PluginNotificationSocket.CofferSnapshot nextCoffer = fetchedCoffer;
             clientThread.invoke(() ->
             {
                 loading = false;
-                if (!running || !config.announcementBoardEnabled() || sessionEpoch != epoch || client.getGameState() != GameState.LOGGED_IN)return;
+                if (!running || !config.announcementBoardEnabled() || sessionEpoch != epoch || !isWorldReady())return;
                 if (gotCoffer)
                 {
-                    cofferValue = nextCoffer;
+                    applyCoffer(nextCoffer);
                     cofferRefreshAt = System.currentTimeMillis()+15000;
                 }
                 if (gotCalendar)
@@ -415,7 +492,7 @@ public class AnnouncementBoardManager
     public void onMenuOpened(net.runelite.api.events.MenuOpened event)
     {
         if (!running || !config.announcementBoardEnabled()
-            || client.getGameState() != GameState.LOGGED_IN)
+            || !isWorldReady())
         {
             return;
         }
@@ -444,7 +521,7 @@ public class AnnouncementBoardManager
                 .onClick(ignored ->
             {
                 if (running && config.announcementBoardEnabled()
-                        && client.getGameState() == GameState.LOGGED_IN)
+                        && isWorldReady())
                 {
                     load(true);
                 }
@@ -463,7 +540,7 @@ public class AnnouncementBoardManager
             resetOpen();
             return;
         }
-        if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null)return;
+        if (!worldReady)return;
         // Warm the cache independently of the announcement HTTP response.
         if (!skinReady && System.currentTimeMillis() >= skinRetry)
         {
@@ -634,7 +711,9 @@ public class AnnouncementBoardManager
             hits.clear();
             scrollbarTrack = new Rectangle();
             scrollbarThumb = new Rectangle();
-            if (!config.announcementBoardEnabled() || client.getGameState() != GameState.LOGGED_IN)return null;
+            frame = new Rectangle();
+            header = new Rectangle();
+            if (!running || !config.announcementBoardEnabled() || !isWorldReady()) { clearInput(); return null; }
             Graphics2D g = (Graphics2D)original.create();
             try
             {
@@ -660,10 +739,10 @@ public class AnnouncementBoardManager
                     textButton(g, "Zamknij", new Rectangle(x+w/2-45, notice.y+34, 90, 25), this::close);
                     return null;
                 }
-                frame = r;
-                header = new Rectangle(x+35, y+12, w-60, 48);
                 if (config.announcementBoardAnimation())g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, (System.currentTimeMillis()-openedAt)/180f))));
                 if (!skin.drawGraphic(g, x, y, w, h))return null;
+                frame = r;
+                header = new Rectangle(x+35, y+12, w-60, 48);
                 g.setFont(FontManager.getRunescapeBoldFont());
                 int left = x+44, right = x+w-48, innerW = right-left;
                 int close = skin.closeSprite() >= 0?skin.closeSprite():SpriteID.CloseButtons.PARCHMENT;

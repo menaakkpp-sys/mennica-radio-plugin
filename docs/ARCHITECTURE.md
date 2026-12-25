@@ -30,7 +30,7 @@ flowchart TD
     Config -.-> Filter
 ```
 
-## 2. Source map — every production class
+## 2. Source map — main review entry points
 
 | Class | Responsibility | Main methods / integration points |
 | --- | --- | --- |
@@ -44,14 +44,19 @@ flowchart TD
 | PartyFinderManager | Recruitment, sidebar and local interactive chat lines | start/stop, buildSidebar, submit, call, request, publish, announce, onScriptPostFired, removeNotifications, clearNotifications, hide, render |
 | PartyPanelLayout | Width-first Swing layout | Stack.heightFor/doLayout; Row.heightFor; height |
 | ClanChatFilterManager | Local visibility filter and roster/chat context menus | start/stop, toggle, save/restore/clear, onConfigChanged, onGameStateChanged, onMenuOpened, onScriptCallbackEvent |
-| AnnouncementBoardManager | Calendar/coffer, login policy and parchment overlay | start/stop, updateSession, poll, fetchCoffer, load, onMenuOpened, onClientTick, paintBoard, scrollbar and hit regions |
+| AnnouncementBoardManager | Calendar/coffer, login policy and parchment overlay | start/stop, updateSession, poll, fetchCoffer, load, onMenuOpened, onClientTick, paintBoard, isWorldReady, acceptsInput, clearInput, scrollbar and hit regions |
 | QuestJournalSkin | Decode existing journal graphics and font data | Definition.read, load, drawGraphic; BitmapFont.load/width/draw |
 | QuestParchmentRenderer | Local software render of cached parchment model | render, averageTexture, shade, hsl, triangle and color conversion helpers |
+| ClanRosterSync | Manual paired roster upload | requestSync, tick, checkedSnapshot |
+| BossWeekManager | Own KC reporting | onChatMessage, drain, submitDirect, submitLegacy |
+| PluginNotificationSocket | Shared realtime notification transport | capability negotiation, session / track / skip / party / coffer state, recovery |
+| RadioEventPolling / RadioTrackPolling / RadioPairingStatusCadence / RadioSkipStatusCadence / RadioPollingDemand | Independent cadence and snapshot coalescing | demand and attempt tracking |
+| PartyFinderPolling | Conditional recruitment refresh | intervalSeconds, isDue |
 | MennicaRadioLauncher | Standalone development entry point | main; loads the plugin in a development RuneLite instance |
 
 ## 3. Lifecycle and threads
 
-`MennicaRadioPlugin.startUp` initializes its restricted HTTP client, restores settings, installs the track overlay, starts the four feature managers, registers radio mouse input and schedules polling. Shutdown marks the module inactive, cancels scheduled work, stops managers, cancels tagged calls and removes the overlay and mouse listener. Each manager owns its local state and cleanup.
+`MennicaRadioPlugin.startUp` initializes its restricted HTTP client, restores settings, installs the track overlay, starts the feature managers, registers radio mouse input and schedules polling. Shutdown marks the module inactive, cancels scheduled work, stops managers, cancels tagged calls and removes the overlay and mouse listener. Each manager owns its local state and cleanup.
 
 | Execution context | Work |
 | --- | --- |
@@ -63,11 +68,11 @@ flowchart TD
 | Swing EDT | Build/render recruitment sidebar and Swing components |
 | Overlay rendering/input | Paint local overlays, maintain hit regions and process explicit plugin UI actions |
 
-The shared network helper derives a redirect-disabled client from RuneLite's injected client **once per network module startup**. It inherits the underlying dispatcher, connection pool and TLS configuration. It does not globally close the dispatcher or connection pool, since other RuneLite code may use them. Owner tags allow selective cancellation. No polling interval was changed in the maintenance pass.
+The shared network helper derives a redirect-disabled client from RuneLite's injected client **once per network module startup**. It inherits the underlying dispatcher, connection pool and TLS configuration. It does not globally close the dispatcher or connection pool, since other RuneLite code may use them. Owner tags allow selective cancellation. The R82 baseline includes demand-based polling and shared realtime transport; see NETWORK.md for actual cadences.
 
 ## 4. Radio and pairing
 
-The browser is the source of playback state. Radio polls feed the title, position, duration, current track identifier, playback start, listener count and skip votes into the local overlay. The overlay interpolates the progress using the most recently received state. Track announcements are local; a stored message node permits updating the displayed vote count.
+The browser is the source of playback state. The shared realtime transport and HTTP fallback feed the title, position, duration, current track identifier, playback start, listener count and skip votes into the local overlay. The overlay interpolates the progress using the most recently received state. Track announcements are local; a stored message node permits updating the displayed vote count.
 
 Connection state:
 1. User checks Connect to Mennica website while logged in. A cryptographically random code and token are generated, and the token hash plus character name and code are submitted.
@@ -91,7 +96,7 @@ CLAN_MESSAGE -> opt-in + paired checkbox + configured clan check
              -> explicit Share click -> ImageCapture -> matching ScreenshotTaken -> upload
 ```
 
-The classifier recognizes additional system categories, but the reporting manager accepts only DROP, RAID_DROP, PET_DROP and COLLECTION_LOG. The raw transmitted message is the selected sanitized achievement message; ordinary chat is not uploaded as a feed. The local name check controls screenshot eligibility, **not** which clan member's achievement is reported. The diagnostic generator is kept in party-finder and is excluded from this candidate.
+The classifier recognizes additional system categories, but the reporting manager accepts only DROP, RAID_DROP, PET_DROP and COLLECTION_LOG. The raw transmitted message is the selected sanitized achievement message; ordinary chat is not uploaded as a feed. The local name check controls screenshot eligibility, **not** which clan member's achievement is reported. The synthetic generator and its overlay are excluded from this candidate. Only real event-handling paths remain.
 
 ## 6. Party Finder
 
@@ -107,6 +112,8 @@ Selected names are normalized and stored in a local allow-list. PPM actions add/
 
 The board fetches public Discord calendar and coffer data independently; the coffer can refresh while the board is open. Session epochs prevent a late response from opening a board for a previous login. The login policy supports every login, once daily, and display when there are no events. Right-click Clan Settings > Events > Tablica ogloszen klanu opens the overlay without consuming the native Events action.
 
+The automatic opening boundary is the actual game world, not LOGGED_IN alone. The client thread checks the native WelcomeScreen.UNIVERSE widget and local-player state; automatic polling, manual opening, asynchronous completion and rendering are gated. Input reads the volatile readiness published by client ticks. Input and hit geometry are cleared under the hits monitor on close or loss of readiness; frame/header hit regions are assigned only after the background draws successfully. The login epoch and once-daily policy remain separate from world-hop handling. No cadence or endpoint changes.
+
 QuestJournalSkin reads journal definitions from the installed game cache, supports sprite/model backgrounds, and caches fonts and artwork. QuestParchmentRenderer projects the cached model into an image with its own depth buffer, without changing quest widgets or global rasterizer state. Overlay drawing handles page navigation, scrolling, dragging, hit regions and validated Discord links.
 
 ## 9. Maintaining the code
@@ -118,3 +125,9 @@ QuestJournalSkin reads journal definitions from the installed game cache, suppor
 - Do not call game action APIs to implement recruitment, radio or notifications.
 - Review the upstream requirements and existing Hub warning before a release. See ../PLUGIN_HUB_REVIEW.md and ../PRIVACY.md.
 - Existing build workflow uses Java 11 and Gradle 8.7. It creates mennica-radio.jar. The development launcher is not the Hub entry point.
+
+## 10. Clan roster and Boss Week
+
+The paired user explicitly clicks **SYNC** in Clan > Settings. The primary Polska ClanSettings roster (including offline members) is read locally; only character names and rank titles are posted with the pairing token as a Bearer credential. The client requires a logged-in member, validates a single owner and unique names, caps the input at 500 members and waits for two identical snapshots, with at most 50 eligible game ticks. No presence, ordinary chat, periodic roster upload, or automatic retry. Another explicit SYNC can be requested after completion. Logout/token change/unpairing reset or cancel work. Any active pairing is permitted to submit a roster by the existing service design; backend authorization, visibility and consent for other members remain review items.
+
+When radio notifications and website pairing are enabled, Boss Week reads supported local GAMEMESSAGE/SPAM kill-count messages for the logged-in character. It sends the pairing token, own character name, boss, cumulative KC and event time to the clan contest service. No combat automation, other players' KC or periodic KC polling. A bounded queue (32) and in-flight guard serialize submissions; the direct endpoint falls back to the existing session + KC endpoints on 404/405/501, with a ten-minute compatibility window. The website determines contest eligibility and credit; this is not proof of game authenticity.

@@ -183,6 +183,21 @@ public class PartyFinderManager
     }
     private ScheduledExecutorService executor;
     private ScheduledFuture<?> pollTask;
+    private long observerRetryAt;
+    private int observerFailures;
+    private volatile PluginNotificationSocket partySocket;
+    private long seenPartyRevision=Long.MIN_VALUE;
+    private boolean leaderPushActive;
+    private long leaderRevision=Long.MIN_VALUE;
+    private JsonArray observerSnapshot;
+    private long observerExpiry=Long.MAX_VALUE;
+    void setPartySocket(PluginNotificationSocket socket){partySocket=socket;}
+    private final PartyFinderPolling listCadence = new PartyFinderPolling();
+    private final java.util.concurrent.atomic.AtomicBoolean listQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile boolean panelShowing;
+    // Executor-owned cleanup marker, set before a mutation (including ambiguous failures).
+    private boolean mayHaveMembership;
+    private boolean membershipUncertain;
     private NavigationButton navigation;
     private PluginPanel panel;
     private JPanel list, creationForm;
@@ -216,6 +231,12 @@ public class PartyFinderManager
         serviceHttp = MennicaNetwork.client(http);
         inParty = false;
         ownsRecruitment = false;
+        wasLoggedIn = false;
+        panelShowing = false;
+        mayHaveMembership = false;
+        membershipUncertain = false;
+        listCadence.reset();
+        listQueued.set(false);
         hidden.clear();
         String saved = configManager.getConfiguration("mennica-radio", "partyFinderMutedIds");
         if (saved != null)try
@@ -314,7 +335,8 @@ public class PartyFinderManager
             navigation = NavigationButton.builder().tooltip("Party Finder").icon(icon).panel(panel).build();
             toolbar.addNavigation(navigation);
         });
-        pollTask = executor.scheduleWithFixedDelay(() -> submit("list", "", "", 0), 2, 5, TimeUnit.SECONDS);
+        // Local checks are cheap; the demand/lease policy gates actual HTTPS on the executor.
+        pollTask = executor.scheduleWithFixedDelay(() -> submit("list", "", "", 0), 1, 1, TimeUnit.SECONDS);
     }
     /** Construct the Swing sidebar using the existing visual layout. */
     PluginPanel buildSidebar()
@@ -322,6 +344,11 @@ public class PartyFinderManager
         panel = new PluginPanel(false)
         {
         };
+        panel.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0)
+                panelShowing = panel.isShowing();
+        });
+        panelShowing = panel.isShowing();
         panel.setLayout(new BorderLayout());
         panel.setBackground(PANEL_BG);
         PartyPanelLayout.Stack content = new PartyPanelLayout.Stack();
@@ -388,6 +415,7 @@ public class PartyFinderManager
     public void stop()
     {
         running = false;
+        panelShowing = false;
         if (pollTask != null)pollTask.cancel(false);
         MennicaNetwork.cancelCalls(http, this);
         eventBus.unregister(this);
@@ -412,34 +440,52 @@ public class PartyFinderManager
     /** Snapshot game data on the client thread, then enqueue an API operation. */
     private void submit(String action, String id, String activity, int capacity)
     {
-
         if (!running || !config.partyFinderEnabled()) return;
+        final boolean listAction = "list".equals(action);
+        // Keep at most one scheduled/in-flight list across both threads.
+        if (listAction && !listQueued.compareAndSet(false, true)) return;
         clientThread.invoke(() ->
         {
-            if (!running) return;
-            if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null)
+            boolean handedOff = false;
+            try
             {
-                if (wasLoggedIn && client.getGameState() != GameState.HOPPING && client.getGameState() != GameState.LOADING)
+                if (!running || !config.partyFinderEnabled()) return;
+                if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null)
                 {
-                    wasLoggedIn = false;
-                    if (executor != null && !executor.isShutdown()) executor.execute(this::leaveSession);
-                    clearNotifications();
-                    inParty = false;
-                    SwingUtilities.invokeLater(() -> render(new JsonArray()));
+                    if (wasLoggedIn && client.getGameState() != GameState.HOPPING && client.getGameState() != GameState.LOADING)
+                    {
+                        wasLoggedIn = false;
+                        if (executor != null && !executor.isShutdown()) executor.execute(this::leaveSession);
+                        clearNotifications();
+                        inParty = false;
+                        SwingUtilities.invokeLater(() -> render(new JsonArray()));
+                    }
+                    return;
                 }
-                return;
+                wasLoggedIn = true;
+                String name = ("create".equals(action) || "join".equals(action))?client.getLocalPlayer().getName():"";
+                if (name == null || executor == null || executor.isShutdown()) return;
+                int world = 0;
+                if ("create".equals(action) || (listAction && ownsRecruitment))
+                {
+                    java.util.EnumSet<net.runelite.api.WorldType> types = client.getWorldType();
+                    if (!net.runelite.api.WorldType.isPvpWorld(types) && !types.contains(net.runelite.api.WorldType.HIGH_RISK) && !types.contains(net.runelite.api.WorldType.BOUNTY) && !types.contains(net.runelite.api.WorldType.PVP_ARENA) && !types.contains(net.runelite.api.WorldType.SEASONAL)) world = client.getWorld();
+                }
+                final int selectedWorld = world;
+                executor.execute(() -> {
+                    try {
+                        request(action, id, activity, capacity, name, selectedWorld);
+                    } finally {
+                        if (listAction) listQueued.set(false);
+                    }
+                });
+                handedOff = true;
             }
-            wasLoggedIn = true;
-            String name = ("create".equals(action) || "join".equals(action))?client.getLocalPlayer().getName():"";
-            if (name == null || executor == null || executor.isShutdown()) return;
-            int world = 0;
-            if ("create".equals(action) || ("list".equals(action) && ownsRecruitment))
+            catch (RejectedExecutionException ignored) { /* Stopping. */ }
+            finally
             {
-                java.util.EnumSet<net.runelite.api.WorldType> types = client.getWorldType();
-                if (!net.runelite.api.WorldType.isPvpWorld(types) && !types.contains(net.runelite.api.WorldType.HIGH_RISK) && !types.contains(net.runelite.api.WorldType.BOUNTY) && !types.contains(net.runelite.api.WorldType.PVP_ARENA) && !types.contains(net.runelite.api.WorldType.SEASONAL)) world = client.getWorld();
+                if (listAction && !handedOff) listQueued.set(false);
             }
-            final int selectedWorld = world;
-            executor.execute(() -> request(action, id, activity, capacity, name, selectedWorld));
         });
     }
     private static final class ApiResult
@@ -484,15 +530,25 @@ public class PartyFinderManager
     /** Release an organizer's recruitment and any joined membership on logout or opt-out. */
     private void leaveSession()
     {
+        listCadence.reset();
+        observerFailures=0;observerRetryAt=0;
+        observerSnapshot=null;seenPartyRevision=Long.MIN_VALUE;observerExpiry=Long.MAX_VALUE;leaderPushActive=false;leaderRevision=Long.MIN_VALUE;
         try
         {
+            if (!mayHaveMembership && !membershipUncertain && !ownsRecruitment && !inParty) return;
+            membershipUncertain = true;
             ApiResult result = call("cancel", "", "", 0, "", token, 0);
             if (!result.ok() || result.parties() == null)return;
+            boolean clean = result.parties().size() < 100; // A truncated list cannot prove absence.
             for (JsonElement e:result.parties())
             {
                 JsonObject party = e.getAsJsonObject();
                 if (party.get("joined").getAsBoolean() && !party.get("owned").getAsBoolean())
-                    call("leave", party.get("id").getAsString(), "", 0, "", token, 0);
+                    clean &= call("leave", party.get("id").getAsString(), "", 0, "", token, 0).ok();
+            }
+            if (clean) {
+                mayHaveMembership = false;
+                membershipUncertain = false;
             }
         } catch (Exception ignored)
         {
@@ -501,38 +557,123 @@ public class PartyFinderManager
         finally
         {
             ownsRecruitment = false;
+            inParty = false;
         }
     }
     /** Handle the API response and refresh the organizer/member state. */
     private void request(String action, String id, String activity, int capacity, String name, int selectedWorld)
     {
-        if (!running || !config.partyFinderEnabled())return;
+        if (!running || !config.partyFinderEnabled() || !wasLoggedIn)return;
         try
         {
+            if ("list".equals(action))
+            {
+                if (!ownsRecruitment && !inParty && !membershipUncertain && observerFailures>0 && System.nanoTime()-observerRetryAt<0) return;
+                int interval = PartyFinderPolling.intervalSeconds(
+                    panelShowing, ownsRecruitment || inParty || membershipUncertain,
+                    config.partyFinderNotifications(), config.partyFinderReminderSeconds());
+                final long now = System.nanoTime();
+                PluginNotificationSocket socket=partySocket;
+                boolean leaderPush=false;
+                if(ownsRecruitment && socket!=null){
+                    socket.tickPartyLease(token,selectedWorld,now);
+                    leaderPush=socket.leaseHealthy(now);
+                }
+                if(leaderPush!=leaderPushActive){listCadence.reset();leaderPushActive=leaderPush;leaderRevision=Long.MIN_VALUE;}
+                if(leaderPush){
+                    long revision=socket.partyRevision();
+                    if(revision!=leaderRevision){listCadence.reset();leaderRevision=revision;}
+                    interval=300;
+                    action="peek";
+                }
+                boolean push=interval>0 && !ownsRecruitment && !membershipUncertain && socket!=null && socket.partyReady();
+                if(push){
+                    refreshObserverLeases(socket);
+                    long revision=socket.partyRevision();
+                    boolean changed=revision!=seenPartyRevision || System.currentTimeMillis()>=observerExpiry;
+                    if(changed)listCadence.reset();
+                    interval=300;
+                    if(!listCadence.isDue(now,interval,false,0)){
+                        if(observerSnapshot!=null){final JsonArray cached=observerSnapshot;clientThread.invoke(()->{if(running && wasLoggedIn && config.partyFinderEnabled())announce(cached);});}
+                        return;
+                    }
+                    seenPartyRevision=revision;action="peek";
+                }else{if(seenPartyRevision!=Long.MIN_VALUE)listCadence.reset();seenPartyRevision=Long.MIN_VALUE;observerSnapshot=null;observerExpiry=Long.MAX_VALUE;}
+                if (!listCadence.isDue(now, interval, ownsRecruitment && !leaderPush, selectedWorld)) return;
+                listCadence.attempted(now, interval, ownsRecruitment && !leaderPush, selectedWorld);
+            }
             if (inParty && ("join".equals(action) || "create".equals(action)))
             {
                 showStatus("Najpierw opusc obecna druzyne");
                 return;
             }
+            if ("create".equals(action) || "join".equals(action))
+            {
+                mayHaveMembership = true;
+                membershipUncertain = true;
+            }
             ApiResult result = call(action, id, activity, capacity, name, token, selectedWorld);
+            if ("peek".equals(action) && !result.ok()) {seenPartyRevision=Long.MIN_VALUE;observerSnapshot=null;observerExpiry=Long.MAX_VALUE;result=call("list",id,activity,capacity,name,token,selectedWorld);}
             if (!result.ok())
             {
+                if ("list".equals(action) || "peek".equals(action)) deferObserverRetry();
                 showStatus(result.code == 409?"Druzyna pelna lub nalezysz juz do druzyny":"Blad API: "+result.code);
                 return;
             }
             JsonArray parties = result.parties();
-            if (parties == null)return;
+            if (parties == null){if ("list".equals(action) || "peek".equals(action)) deferObserverRetry();return;}
+            observerFailures=0;observerRetryAt=0;
+            boolean member = hasParty(parties);
+            if (member) mayHaveMembership = true;
+            else if (parties.size() < 100) mayHaveMembership = false;
+            membershipUncertain = !member && parties.size() >= 100 && mayHaveMembership;
+            if (!running || !config.partyFinderEnabled() || !wasLoggedIn) return;
             ownsRecruitment = false;
             for (JsonElement element : parties) if (element.getAsJsonObject().get("owned").getAsBoolean())
             {
                 ownsRecruitment = true;
                 break;
             }
+            if("peek".equals(action)){
+                observerSnapshot=parties;observerExpiry=Long.MAX_VALUE;
+                for(JsonElement e:parties){JsonElement expires=e.getAsJsonObject().get("expires");if(expires!=null&&!expires.isJsonNull())observerExpiry=Math.min(observerExpiry,expires.getAsLong());}
+            }
             publish(parties);
         } catch (Exception e)
         {
+            if("peek".equals(action)){seenPartyRevision=Long.MIN_VALUE;observerSnapshot=null;observerExpiry=Long.MAX_VALUE;}
+            if ("list".equals(action) || "peek".equals(action)) deferObserverRetry();
             showStatus("Brak polaczenia z Party Finder");
         }
+    }
+    private void deferObserverRetry()
+    {
+        if (ownsRecruitment || inParty || membershipUncertain) return;
+        observerFailures=Math.min(4,observerFailures+1);
+        observerRetryAt=System.nanoTime()+TimeUnit.SECONDS.toNanos(5L << (observerFailures-1));
+    }
+    private void refreshObserverLeases(PluginNotificationSocket socket)
+    {
+        if(observerSnapshot==null)return;
+        java.util.Map<String,JsonObject> leases=socket.partyLeaseSnapshot();
+        JsonArray updated=new JsonArray();
+        boolean changed=false;
+        observerExpiry=Long.MAX_VALUE;
+        for(JsonElement e:observerSnapshot){
+            JsonObject p=e.getAsJsonObject();
+            JsonObject delta=leases.get(p.get("id").getAsString());
+            long expiry=p.get("expires").getAsLong();
+            if(delta!=null && delta.get("expires").getAsLong()>expiry){
+                JsonObject copy=new com.google.gson.JsonParser().parse(p.toString()).getAsJsonObject();
+                expiry=delta.get("expires").getAsLong();
+                copy.addProperty("expires",expiry);
+                copy.add("world",delta.get("world"));
+                changed=true;p=copy;
+            }
+            observerExpiry=Math.min(observerExpiry,expiry);
+            updated.add(p);
+        }
+        if(changed){observerSnapshot=updated;publish(updated);}
     }
     private static boolean hasParty(JsonArray parties)
     {
@@ -549,11 +690,11 @@ public class PartyFinderManager
         inParty = hasParty(parties);
         clientThread.invoke(() ->
         {
-            if (running && config.partyFinderEnabled())announce(parties);
+            if (running && config.partyFinderEnabled() && wasLoggedIn)announce(parties);
         });
         SwingUtilities.invokeLater(() ->
         {
-            if (running && config.partyFinderEnabled())render(parties);
+            if (running && config.partyFinderEnabled() && wasLoggedIn)render(parties);
         });
     }
     private void showStatus(String s)

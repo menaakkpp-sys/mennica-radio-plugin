@@ -17,7 +17,7 @@ Settings group: mennica-radio. These are the defaults in MennicaRadioConfig.java
 | trackOverlayFontSize | Durza | Title font size: Malenka, Wienksza, Niedurza, Durza |
 | trackOverlayFontFamily | SansSerif | Font: SansSerif, Serif, Monospaced, Dialog, RuneScape |
 | trackOverlayProgressColor | Zielony | Zolty, Zielony, Niebieski, Kolorowy |
-| connectToWebsite | false | Check to pair and consent to nickname sync; uncheck to revoke |
+| connectToWebsite | false | Check to pair and consent to nickname sync, supported own Boss Week KC reports and manual clan roster upload; uncheck to revoke |
 
 ## Chat channels
 
@@ -80,3 +80,9 @@ Reporting also requires a pairing token and the current clan name to match. Veri
 | announcementBoardLastDay | Daily-display tracking |
 
 Do not print secrets in logs or GitHub issues. The color migration maps the older value Teczowy to Kolorowy. Current privacy details are in ../PRIVACY.md.
+
+## Paired features
+
+The paired user explicitly clicks **SYNC** in Clan > Settings. The primary Polska ClanSettings roster (including offline members) is read locally; only character names and rank titles are posted with the pairing token as a Bearer credential. The client requires a logged-in member, validates a single owner and unique names, caps the input at 500 members and waits for two identical snapshots, with at most 50 eligible game ticks. No presence, ordinary chat, periodic roster upload, or automatic retry. Another explicit SYNC can be requested after completion. Logout/token change/unpairing reset or cancel work. Any active pairing is permitted to submit a roster by the existing service design; backend authorization, visibility and consent for other members remain review items.
+
+When radio notifications and website pairing are enabled, Boss Week reads supported local GAMEMESSAGE/SPAM kill-count messages for the logged-in character. It sends the pairing token, own character name, boss, cumulative KC and event time to the clan contest service. No combat automation, other players' KC or periodic KC polling. A bounded queue (32) and in-flight guard serialize submissions; the direct endpoint falls back to the existing session + KC endpoints on 404/405/501, with a ten-minute compatibility window. The website determines contest eligibility and credit; this is not proof of game authenticity.

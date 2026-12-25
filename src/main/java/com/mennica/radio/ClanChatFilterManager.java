@@ -74,7 +74,7 @@ public class ClanChatFilterManager
                 Graphics2D g = (Graphics2D)original.create();
                 try
                 {
-                    String label = "Wyłącz filtrowanie";
+                    String label = "Wylacz filtrowanie";
                     FontMetrics fm = g.getFontMetrics();
                     int w = fm.stringWidth(label)+12, h = Math.max(18, fm.getHeight()+6);
                     g.setColor(new Color(0, 0, 0, 125));
@@ -262,7 +262,7 @@ public class ClanChatFilterManager
             if (!roster && !chat)continue;
             final String chosen = name;
             final boolean remove = selected.contains(chosen);
-            client.createMenuEntry(1).setOption(remove?"Usuń z filtra":"Filtruj").setTarget(entry.getTarget())
+            client.createMenuEntry(1).setOption(remove?"Usun z filtra":"Filtruj").setTarget(entry.getTarget())
                 .setType(MenuAction.RUNELITE).onClick(e -> toggle(chosen, remove));
             return;
         }

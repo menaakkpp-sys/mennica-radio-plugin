@@ -1,0 +1,5 @@
+# Clan roster synchronization
+
+The paired user explicitly clicks **SYNC** in Clan > Settings. The primary Polska ClanSettings roster (including offline members) is read locally; only character names and rank titles are posted with the pairing token as a Bearer credential. The client requires a logged-in member, validates a single owner and unique names, caps the input at 500 members and waits for two identical snapshots, with at most 50 eligible game ticks. No presence, ordinary chat, periodic roster upload, or automatic retry. Another explicit SYNC can be requested after completion. Logout/token change/unpairing reset or cancel work. Any active pairing is permitted to submit a roster by the existing service design; backend authorization, visibility and consent for other members remain review items.
+
+This action is covered by the pairing setting; there is no separate toggle and no automatic send on login. The roster includes other members, so the reviewer should assess the disclosure and data scope. Existing paired users should re-pair to acknowledge the updated disclosure. No backend changes are part of this candidate.
