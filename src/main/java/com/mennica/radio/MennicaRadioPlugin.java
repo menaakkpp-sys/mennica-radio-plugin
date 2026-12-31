@@ -545,6 +545,7 @@ public class MennicaRadioPlugin extends Plugin
 
     private void clearRareDropDiagnostics()
     {
+        notificationSocket.clearAchievementDiagnostics();
         synchronized (rareDropDiagnostics)
         {
             rareDropDiagnostics.clear();
@@ -744,6 +745,7 @@ public class MennicaRadioPlugin extends Plugin
             }
 
             List<String> entries = getRareDropDiagnosticSnapshot();
+            entries.addAll(0, notificationSocket.achievementDiagnosticSnapshot());
             Rectangle bounds = getBounds();
             int width = Math.max(300, bounds.width);
             int rowHeight = 40;
