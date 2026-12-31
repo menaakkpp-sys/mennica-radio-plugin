@@ -3,7 +3,7 @@
 ## Pierwsze uruchomienie
 
 1. Włącz plugin w RuneLite. W ustawieniach Radio settings wpisz https://miednica.site w polu MENNICA website URL.
-2. Włącz radio na stronie i zaloguj postać w grze.
+2. Jeżeli chcesz otrzymywać informacje radiowe, włącz Wlacz powiadomienia radiowe (domyślnie wyłączone). Włącz radio na stronie i zaloguj postać w grze.
 3. Zaznacz Connect to Mennica website i potwierdź połączenie w przeglądarce. Po sparowaniu pole nicku radia ma być wypełnione nickiem z gry.
 4. Odznaczenie tego samego pola rozparowuje radio. Przy braku sieci serwer potwierdzi odłączenie po ponowieniu żądania. Po aktualizacji ze starego parowania trzeba sparować ponownie.
 
@@ -15,7 +15,7 @@ Overlay pokazuje tytuł, postęp i głosy. Możesz dostosować czcionkę, wielko
 
 W sekcji Drop share settings włącz Wysylaj osiagniecia klanu. Upewnij się, że Nazwa klanu jest zgodna z faktyczną nazwą w grze (domyślnie Polska). Plugin przesyła obsługiwane komunikaty systemowe o osiągnięciach wszystkich członków tego klanu, nie zwykłe rozmowy. Wymagane jest parowanie radia. Dane mogą pojawić się na stronie i Discordzie.
 
-Przycisk wyslij drop to osobna opcja. Po własnym kwalifikującym się osiągnięciu możesz kliknąć Share, by wysłać zrzut ekranu. Sprawdź, co widać na ekranie, bo obraz może zawierać czat. Czas przycisku ustawiasz w sekundach.
+Przycisk wyslij drop to osobna opcja. Po własnym kwalifikującym się osiągnięciu możesz kliknąć Share, by wysłać zrzut ekranu. Sprawdź, co widać na ekranie, bo obraz może zawierać czat. Czas przycisku ustawiasz w sekundach. Oczekujące udostępnienie jest anulowane przy zmianie sesji, klanu lub zgody; przechwytywanie ma 10-sekundowy limit przed rozpoczęciem wysyłania.
 
 ## Party Finder
 
@@ -35,4 +35,4 @@ Funkcje sieciowe łączą się z miednica.site, serwerem niezależnym od RuneLit
 
 ## Synchronizacja klanu i Boss tygodnia
 
-Po sparowaniu w menu Clan > Settings kliknij SYNC, aby przesłać listę członków klanu Polska (nick i ranga, również osób offline). Nie odbywa się to automatycznie. Boss tygodnia wysyła Twój KC rozpoznany z komunikatu gry, gdy włączone są powiadomienia radiowe i parowanie; strona decyduje o zaliczeniu. Generator testowych osiągnięć nie jest dostępny w wersji do Plugin Hub.
+Po sparowaniu Owner lub Deputy Owner klanu Polska może w menu Clan > Settings kliknąć SYNC, aby przesłać listę członków klanu Polska (nick i ranga, również osób offline). Nie odbywa się to automatycznie. Boss tygodnia wysyła Twój KC rozpoznany z komunikatu gry, gdy włączone są powiadomienia radiowe i parowanie; strona decyduje o zaliczeniu. Generator testowych osiągnięć nie jest dostępny w wersji do Plugin Hub.

@@ -19,7 +19,7 @@ Origin: https://miednica.site only. Modules derive restricted clients from RuneL
 | POST /api/party-finder | Explicit action; fallback list 5 s visible, 10 s participating, 5–15 s reminders or disabled; healthy push reconciliation 300 s | Recruitment and membership |
 | GET /api/clan-coffer | Board loads; 15 s HTTP fallback, 900 s reconciliation while push healthy | Public coffer |
 | GET /api/discord/calendar | Board load | Public event list |
-| POST /api/clan/roster | Explicit SYNC only | Complete name/rank roster |
+| POST /api/clan/roster | Explicit Owner/Deputy Owner SYNC only (client gate) | Complete name/rank roster |
 | POST /api/boss-week/kc-direct | Supported own KC event | Contest event |
 | POST /api/boss-week/session, /api/boss-week/kc | Compatibility fallback (404/405/501) | Resolve round and submit KC |
 | POST /api/clan/achievements/events | Selected system event and consent | Record selected achievement |
@@ -33,7 +33,7 @@ Public and paired state have independent demand and freshness guards. Private se
 
 ## Roster
 
-The paired user explicitly clicks **SYNC** in Clan > Settings. The primary Polska ClanSettings roster (including offline members) is read locally; only character names and rank titles are posted with the pairing token as a Bearer credential. The client requires a logged-in member, validates a single owner and unique names, caps the input at 500 members and waits for two identical snapshots, with at most 50 eligible game ticks. No presence, ordinary chat, periodic roster upload, or automatic retry. Another explicit SYNC can be requested after completion. Logout/token change/unpairing reset or cancel work. Any active pairing is permitted to submit a roster by the existing service design; backend authorization, visibility and consent for other members remain review items.
+The paired Polska clan Owner or Deputy Owner explicitly clicks **SYNC** in Clan > Settings. The primary Polska ClanSettings roster (including offline members) is read locally; only character names and rank titles are posted with the pairing token as a Bearer credential. The client checks the local player's Owner or Deputy Owner rank on click and again before upload, validates a single owner and unique names, caps the input at 500 members and waits for two identical snapshots, with at most 50 eligible game ticks. No presence, ordinary chat, periodic roster upload, or automatic retry. Another explicit SYNC can be requested after completion. Logout/token change/unpairing reset or cancel work. The client-side rank gate is not proof of game identity or a security boundary. The unchanged backend still allows any active non-revoked pairing to submit a valid roster; server-side authorization, visibility and consent for other members remain open review items.
 
 ## Boss Week
 

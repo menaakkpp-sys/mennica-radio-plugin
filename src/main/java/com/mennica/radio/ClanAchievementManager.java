@@ -429,7 +429,7 @@ final class ClanAchievementManager
         {
             pending = pendingDrops.peekFirst();
             attempt = pending == null ? null : pending.attempt;
-            if (!isShareActive(pending, attempt) || attempt.expectedScreenshot != screenshot) return;
+            if (!canContinueCapture(pending, attempt) || attempt.expectedScreenshot != screenshot) return;
             attempt.expectedScreenshot = null;
         }
 
@@ -460,7 +460,7 @@ final class ClanAchievementManager
                 .build();
             synchronized (pendingDrops)
             {
-                if (!isShareActive(pending, attempt)) return;
+                if (!canContinueCapture(pending, attempt)) return;
                 attempt.uploadStarted = true;
                 serviceHttp.newCall(request).enqueue(new Callback()
                 {
@@ -525,7 +525,7 @@ final class ClanAchievementManager
             drawManager.requestNextFrameListener(image ->
             {
                 refreshShareSession();
-                if (!isShareActive(pending, attempt)) return;
+                if (!canContinueCapture(pending, attempt)) return;
                 try
                 {
                     // DrawManager may share a frame with other listeners; copy it to a unique image.
@@ -557,6 +557,21 @@ final class ClanAchievementManager
         }
     }
 
+    /** The monotonic deadline also protects against delays on the shared executor. */
+    private boolean canContinueCapture(PendingDrop pending, CaptureAttempt attempt)
+    {
+        synchronized (pendingDrops)
+        {
+            if (!isShareActive(pending, attempt) || attempt.uploadStarted) return false;
+            if (System.nanoTime() - attempt.deadlineNanos >= 0)
+            {
+                finishAttempt(pending, attempt, false, "Drop screenshot capture timed out. You can try sharing again.");
+                return false;
+            }
+            return true;
+        }
+    }
+
     private void finishAttempt(PendingDrop pending, CaptureAttempt attempt, boolean success, String message)
     {
         synchronized (pendingDrops)
@@ -573,7 +588,7 @@ final class ClanAchievementManager
     {
         synchronized (pendingDrops)
         {
-            if (!isShareActive(pending, attempt)) return;
+            if (!canContinueCapture(pending, attempt)) return;
             attempt.expectedScreenshot = screenshot;
         }
         try
@@ -775,6 +790,7 @@ final class ClanAchievementManager
 
     private static final class CaptureAttempt
     {
+        private final long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(CAPTURE_TIMEOUT_SECONDS);
         private BufferedImage expectedScreenshot;
         private boolean uploadStarted;
     }
