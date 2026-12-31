@@ -14,6 +14,11 @@ final class PluginNotificationSocket
     private String achievementToken, achievementClan, achievementSelf;
     private java.util.List<String> achievementMembers = java.util.Collections.emptyList();
     private final AchievementPendingReports achievementPending = new AchievementPendingReports();
+    private final AchievementMessagePending achievementMessagePending = new AchievementMessagePending();
+    synchronized AchievementMessagePending achievementMessagePending() { return achievementMessagePending; }
+    synchronized long achievementMessageDelay(String key) {
+        return achievementMessageAck ? AchievementMessageElection.delayMillis(key,false,achievementSelf,achievementMembers) : 0;
+    }
     private long achievementSentAt;
     private int achievementAttempts;
     private boolean achievementAck, achievementMessageOffered, achievementMessageAck;
@@ -31,6 +36,7 @@ final class PluginNotificationSocket
         achievementWanted=enabled;achievementToken=enabled?token:null;achievementClan=enabled?clan:null;
         achievementFallback=false;
         achievementPending.reset();
+        achievementMessagePending.reset();
         // A fresh socket prevents late messages from the old identity being accepted.
         if(socket!=null&&(achievementOffered||enabled))fail(socket,false,System.nanoTime());
         else resetAchievements();
@@ -68,7 +74,14 @@ final class PluginNotificationSocket
                 achievementMessageAck=achievementAck&&achievementMessageOffered&&m.has("messageAck")&&m.get("messageAck").isJsonPrimitive()&&m.get("messageAck").getAsJsonPrimitive().isBoolean()&&m.get("messageAck").getAsBoolean();
                 return true;
             }
-            if("achievement-message-committed".equals(type))return true; // Until message pending integration is installed.
+            if("achievement-message-committed".equals(type)) {
+                if(achievementMessageAck&&m.size()==4&&m.has("messageKey")&&m.has("remainingMs")) {
+                    String key=m.get("messageKey").getAsString();
+                    String remaining=m.get("remainingMs").getAsString();
+                    if(remaining.matches("[0-9]{1,4}"))achievementMessagePending.acknowledge(key,Long.parseLong(remaining),System.nanoTime()/1000000);
+                }
+                return true;
+            }
             if("achievement-committed".equals(type)&&achievementAck&&m.size()==3){
                 String key=m.get("eventKey").getAsString();
                 if(AchievementReporterElection.validKey(key))achievementPending.acknowledge(achievementPending.generation(),key,System.nanoTime()/1000000);
