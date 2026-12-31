@@ -12,6 +12,7 @@ public class AchievementMultiClientTest {
         List<AchievementPendingReports> queues=new ArrayList<>();
         TreeMap<Long,Integer> deadlines=new TreeMap<>();
         int posts=0;
+        long ackAt=Long.MAX_VALUE;
         for(int i=0;i<count;i++){
             AchievementPendingReports p=new AchievementPendingReports();
             queues.add(p);
@@ -21,14 +22,14 @@ public class AchievementMultiClientTest {
             if(d==AchievementPendingReports.Decision.SEND_NOW) posts++;
             else if(d==AchievementPendingReports.Decision.WAIT) deadlines.put(delay,i);
         }
-        if(posts>0 && ackDelivered)
-            for(AchievementPendingReports p:queues)p.acknowledge(p.generation(),KEY,100);
+        if(posts>0 && ackDelivered) ackAt=100;
         for(Map.Entry<Long,Integer> e:deadlines.entrySet()){
+            if(ackAt<=e.getKey())
+                for(AchievementPendingReports q:queues)q.acknowledge(q.generation(),KEY,ackAt);
             AchievementPendingReports p=queues.get(e.getValue());
             if(p.claim(p.generation(),KEY,e.getKey())){
                 posts++;
-                if(ackDelivered)
-                    for(AchievementPendingReports q:queues)q.acknowledge(q.generation(),KEY,e.getKey());
+                if(ackDelivered && ackAt==Long.MAX_VALUE) ackAt=e.getKey()+100;
             }
         }
         return posts;
