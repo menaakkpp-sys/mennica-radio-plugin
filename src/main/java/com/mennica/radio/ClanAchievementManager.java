@@ -20,22 +20,26 @@ import java.util.Base64;
 import java.util.Deque;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.ScheduledExecutorService;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ScreenshotTaken;
 import net.runelite.client.input.MouseAdapter;
 import net.runelite.client.input.MouseManager;
+import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.util.ImageCapture;
+import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.Text;
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -68,6 +72,8 @@ final class ClanAchievementManager
     private OkHttpClient serviceHttp;
     @Inject private Gson gson;
     @Inject private ImageCapture imageCapture;
+    @Inject private DrawManager drawManager;
+    @Inject private ScheduledExecutorService executor;
 
     private final Deque<PendingDrop> pendingDrops = new ArrayDeque<>();
     private volatile boolean running;
@@ -354,18 +360,20 @@ final class ClanAchievementManager
     /** Upload only the screenshot matching the pending manual share request. */
     void onScreenshotTaken(ScreenshotTaken event)
     {
-        if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled()) return;
         PendingDrop pending = peekPendingDrop();
-        if (pending == null || !pending.screenshotInProgress || event == null || event.getPath() == null
-            || !event.getPath().getName().startsWith("MennicaDrop-" + pending.achievementId))
+        if (pending == null || event == null || !isShareActive(pending))
         {
             return;
         }
         BufferedImage screenshot = event.getScreenshot();
-        if (screenshot == null)
+        synchronized (pendingDrops)
         {
-            pending.screenshotInProgress = false;
-            return;
+            // Match the exact in-memory screenshot from our manual request, not a file path.
+            if (pendingDrops.peekFirst() != pending || screenshot == null || pending.expectedScreenshot != screenshot)
+            {
+                return;
+            }
+            pending.expectedScreenshot = null;
         }
 
         try (ByteArrayOutputStream output = new ByteArrayOutputStream())
@@ -395,6 +403,11 @@ final class ClanAchievementManager
                 .header("Accept", "application/json")
                 .post(RequestBody.create(JSON, gson.toJson(body)))
                 .build();
+            if (!isShareActive(pending))
+            {
+                pending.screenshotInProgress = false;
+                return;
+            }
             serviceHttp.newCall(request).enqueue(new Callback()
             {
                 @Override
@@ -451,14 +464,75 @@ final class ClanAchievementManager
         pending.screenshotInProgress = true;
         try
         {
-            imageCapture.takeScreenshot("Mennica Drops", "MennicaDrop-" + pending.achievementId,
-                false, false, false);
+            drawManager.requestNextFrameListener(image ->
+            {
+                if (!isShareActive(pending) || client.getGameState() != GameState.LOGGED_IN)
+                {
+                    pending.screenshotInProgress = false;
+                    return;
+                }
+                try
+                {
+                    // DrawManager can share a frame with other listeners. Make our own
+                    // copy so a separate RuneLite screenshot never matches our request.
+                    BufferedImage frame = ImageUtil.bufferedImageFromImage(image);
+                    BufferedImage screenshot = new BufferedImage(frame.getColorModel(),
+                        frame.copyData(null), frame.isAlphaPremultiplied(), null);
+                    executor.submit(() -> saveSharedScreenshot(pending, screenshot));
+                }
+                catch (RuntimeException exception)
+                {
+                    pending.screenshotInProgress = false;
+                    log.warn("Could not capture Clan drop screenshot", exception);
+                    notifyUser("Could not capture drop screenshot.");
+                }
+            });
         }
         catch (RuntimeException exception)
         {
             pending.screenshotInProgress = false;
             log.warn("Could not capture Clan drop screenshot", exception);
             notifyUser("Could not capture drop screenshot.");
+        }
+    }
+
+    private boolean isShareActive(PendingDrop pending)
+    {
+        return running && config.connectToWebsite() && config.clanAchievementsEnabled()
+            && config.dropShareButtonEnabled() && pending.screenshotInProgress && peekPendingDrop() == pending;
+    }
+
+    private void saveSharedScreenshot(PendingDrop pending, BufferedImage screenshot)
+    {
+        if (!isShareActive(pending))
+        {
+            pending.screenshotInProgress = false;
+            return;
+        }
+        pending.expectedScreenshot = screenshot;
+        try
+        {
+            // RuneLite owns the file write and posts ScreenshotTaken synchronously on success.
+            imageCapture.saveScreenshot(screenshot, "MennicaDrop-" + pending.achievementId,
+                "Mennica Drops", false, false);
+        }
+        catch (RuntimeException exception)
+        {
+            log.warn("Could not save Clan drop screenshot", exception);
+        }
+        finally
+        {
+            // If RuneLite could not save the image, no matching event was delivered.
+            // Release the captured image and permit another manual attempt.
+            if (pending.expectedScreenshot == screenshot)
+            {
+                pending.expectedScreenshot = null;
+                pending.screenshotInProgress = false;
+                if (running && peekPendingDrop() == pending)
+                {
+                    notifyUser("Could not save drop screenshot. You can try sharing again.");
+                }
+            }
         }
     }
 
@@ -626,6 +700,7 @@ final class ClanAchievementManager
         private final long valueGp;
         private final long expiresAt;
         private volatile boolean screenshotInProgress;
+        private volatile BufferedImage expectedScreenshot;
 
         private PendingDrop(long achievementId, String shareToken, String itemName, long valueGp, int durationSeconds)
         {
