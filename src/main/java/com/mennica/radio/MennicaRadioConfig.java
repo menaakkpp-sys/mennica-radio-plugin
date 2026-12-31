@@ -159,6 +159,23 @@ public interface MennicaRadioConfig extends Config
         return false;
     }
 
+    @ConfigItem(keyName = "rareDropDiagnosticsEnabled", name = "Pokazuj diagnostyke dropow (TEST)",
+        description = "Test-only panel with local synthetic events and real event diagnostics.",
+        section = dropShareSettings, position = 4)
+    default boolean rareDropDiagnosticsEnabled()
+    {
+        return true;
+    }
+
+    @ConfigItem(keyName = "rareDropDiagnosticsLiveSubmit", name = "Wysylaj testy na strone (UWAGA)",
+        description = "Opt in to sending simulated own-player events through the real Mennica reporting pipeline. This can create fake drops, collection log entries, screenshots or standings on the live service. Other-player fixtures remain local.",
+        warning = "WARNING: Synthetic test events may be published on miednica.site and Discord and may affect the live Boss Week leaderboard. Enable only for controlled testing. This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers.",
+        section = dropShareSettings, position = 5)
+    default boolean rareDropDiagnosticsLiveSubmit()
+    {
+        return false;
+    }
+
     @ConfigItem(keyName = "achievementClanName", name = "Nazwa klanu", description = "Enter the exact in-game clan name whose system achievements you want to report. Empty means no reporting.", section = dropShareSettings, position = 3)
     default String achievementClanName()
     {

@@ -1,0 +1,3 @@
+# R83 diagnostic build (NOT for Plugin Hub)
+
+Based on R83i2. This isolated branch restores the former diagnostic overlay, with own drop, raid, pet, collection log, other-player preview, reset, and Boss Week KC controls. The panel is enabled by default after login. Synthetic messages remain local unless the explicit live-submit option is enabled; it is reset at startup. Other-player fixtures never submit. No synthetic events are posted to RuneLite's global event bus. Actual reporting still requires normal opt-in, pairing and clan guards. Live synthetic submissions can create fake website/Discord records and leaderboard entries; use only for controlled tests. Do not merge this branch into the Plugin Hub submission. Compile only; no regression suite in this workflow.

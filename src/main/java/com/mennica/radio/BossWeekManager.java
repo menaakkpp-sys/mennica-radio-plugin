@@ -78,6 +78,23 @@ final class BossWeekManager
     private boolean running;
     private volatile String diagnostic = "Oczekiwanie na komunikat z gry.";
 
+    String getDiagnostic()
+    {
+        return diagnostic;
+    }
+
+    /** Test-only preview using the same KC pattern without queuing a request. */
+    void previewDiagnosticMessage(String message)
+    {
+        Matcher matcher = KC.matcher(net.runelite.client.util.Text.removeTags(message).trim());
+        if (!matcher.matches() || canonicalBoss(matcher.group(1).trim()) == null)
+        {
+            diagnostic = "[TEST LOCAL] Nie rozpoznano KC.";
+            return;
+        }
+        diagnostic = "[TEST LOCAL] " + canonicalBoss(matcher.group(1).trim()) + " KC " + matcher.group(2);
+    }
+
     private String rejection(int code, String body)
     {
         try

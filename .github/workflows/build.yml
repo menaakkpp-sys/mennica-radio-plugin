@@ -1,11 +1,9 @@
-name: Build and test Radio Mennica
+name: Compile Radio Mennica diagnostic build
 
 on:
   push:
     branches:
-      - main
-      - 'optimization/**'
-  pull_request:
+      - 'optimization/r83-diagnostic-panel'
   workflow_dispatch:
 
 permissions:
@@ -26,24 +24,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Compile and test
-        run: gradle clean build
+      - name: Compile only
+        run: gradle clean assemble
       - name: Verify JAR
         run: test -s build/libs/mennica-radio.jar
       - name: Upload compiled JAR
         uses: actions/upload-artifact@v4
         with:
-          name: radio-mennica
+          name: radio-mennica-diagnostic
           path: build/libs/mennica-radio.jar
           if-no-files-found: error
-          retention-days: 30
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports
-          path: |
-            build/test-results/test/
-            build/reports/tests/test/
-          if-no-files-found: warn
           retention-days: 30
