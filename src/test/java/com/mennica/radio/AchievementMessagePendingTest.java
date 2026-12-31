@@ -36,4 +36,19 @@ public class AchievementMessagePendingTest {
         assertFalse(p.claim(g,KEY,1200));
         assertEquals(WAIT,p.offer(p.generation(),KEY,1000,1200));
     }
+    @Test public void stalledClientThreadDoesNotDiscardUnconfirmedReport() {
+        AchievementMessagePending p=new AchievementMessagePending();
+        long g=p.generation();
+        assertEquals(WAIT,p.offer(g,KEY,1000,100));
+        String other=String.format("%064x",2);
+        assertEquals(WAIT,p.offer(g,other,1000,20000));
+        assertTrue(p.claim(g,KEY,20000));
+    }
+    @Test public void ackCannotExtendBeyondLocalOccurrenceWindow() {
+        AchievementMessagePending p=new AchievementMessagePending();
+        long g=p.generation();
+        p.offer(g,KEY,3500,100);
+        p.acknowledge(KEY,5000,3000);
+        assertEquals(WAIT,p.offer(g,KEY,1000,5100));
+    }
 }
