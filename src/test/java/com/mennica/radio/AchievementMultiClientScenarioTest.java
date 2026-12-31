@@ -64,7 +64,13 @@ public class AchievementMultiClientScenarioTest {
             assertTrue(simulate(n,true,true,500)<=simulate(n,true,true,2000));
         }
         assertEquals(2,simulate(5,false,true,800));
-        assertEquals(3,simulate(5,true,true,2000));
+        // Owner occupies one deterministic roster rank; only earlier witnesses can send.
+        List<String> roster = new ArrayList<>();
+        for (int i=1;i<=5;i++) roster.add(String.format("%032x",i));
+        int expected=1;
+        for (int i=1;i<5;i++)
+            if (AchievementMessageElection.delayMillis(KEY,false,roster.get(i),roster)<2000) expected++;
+        assertEquals(expected,simulate(5,true,true,2000));
     }
 
     @Test public void differentEventKeysAreNotCancelledByExactAck() {
