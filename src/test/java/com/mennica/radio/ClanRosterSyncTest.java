@@ -38,9 +38,9 @@ public class ClanRosterSyncTest
     {
         ClanMember owner = member("Leader", ClanRank.OWNER);
         ClanMember me = member("A B", new ClanRank(10));
-        String first = ClanRosterSync.snapshot(settings("Polska", owner, me), "a_b");
+        String first = ClanRosterSync.snapshot(settings("Polska", owner, me), "leader");
         assertNotNull(first);
-        assertEquals(first, ClanRosterSync.snapshot(settings("Polska", me, owner), "A B"));
+        assertEquals(first, ClanRosterSync.snapshot(settings("Polska", me, owner), "Leader"));
         assertEquals(2, new JsonParser().parse(first).getAsJsonObject().getAsJsonArray("members").size());
         assertFalse(first.contains("world"));
         assertFalse(first.contains("online"));
@@ -51,9 +51,26 @@ public class ClanRosterSyncTest
     {
         ClanMember owner = member("Leader", ClanRank.OWNER);
         ClanMember me = member("A B", new ClanRank(10));
-        assertNull(ClanRosterSync.snapshot(settings("Guest", owner, me), "A B"));
+        assertNull(ClanRosterSync.snapshot(settings("Guest", owner, me), "Leader"));
         assertNull(ClanRosterSync.snapshot(settings("Polska", owner, me), "Unknown"));
         assertNull(ClanRosterSync.snapshot(settings("Polska", me), "A B"));
         assertNull(ClanRosterSync.snapshot(settings("Polska", owner, me, member("a_b", new ClanRank(10))), "A B"));
+    }
+    @Test public void onlyOwnerAndDeputyCanExportRoster()
+    {
+        ClanMember owner = member("Leader", ClanRank.OWNER);
+        ClanMember deputy = member("A B", ClanRank.DEPUTY_OWNER);
+        ClanMember admin = member("Admin", ClanRank.ADMINISTRATOR);
+        ClanMember ordinary = member("Member", new ClanRank(10));
+        ClanSettings clan = settings("Polska", owner, deputy, admin, ordinary);
+        assertTrue(ClanRosterSync.canSyncRoster(clan, "Leader"));
+        assertTrue(ClanRosterSync.canSyncRoster(clan, "a_b"));
+        assertFalse(ClanRosterSync.canSyncRoster(clan, "Admin"));
+        assertFalse(ClanRosterSync.canSyncRoster(clan, "Member"));
+        assertFalse(ClanRosterSync.canSyncRoster(clan, "Unknown"));
+        assertFalse(ClanRosterSync.canSyncRoster(settings("Guest", owner), "Leader"));
+        assertNotNull(ClanRosterSync.snapshot(clan, "A B"));
+        assertNull(ClanRosterSync.snapshot(clan, "Member"));
+        assertNull(ClanRosterSync.snapshot(clan, "Admin"));
     }
 }

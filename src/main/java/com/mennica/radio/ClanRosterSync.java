@@ -26,7 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Explicit SYNC action for the paired primary Polska clan's complete roster.
+ * Explicit SYNC action for paired Owner / Deputy Owner of the primary Polska clan.
  * Read only ClanSettings (includes offline members), never ClanChannel presence.
  * Client-thread state only; HTTP runs asynchronously and uses its own owner tag.
  */
@@ -93,6 +93,13 @@ final class ClanRosterSync
     {
         if (!running || requested) return;
         if (!config.connectToWebsite() || token == null || !token.matches("[A-Za-z0-9_-]{40,60}")) { report("Najpierw polacz plugin ze strona Mennicy."); return; }
+        ClanSettings settings = client.getClanSettings(ClanID.CLAN);
+        if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null
+            || !canSyncRoster(settings, client.getLocalPlayer().getName()))
+        {
+            report("SYNC: tylko Owner lub Deputy Owner klanu Polska moze synchronizowac liste.");
+            return;
+        }
         sessionToken = token;
         resetLogin();
         requested = true;
@@ -129,10 +136,17 @@ final class ClanRosterSync
             report("SYNC: " + lastProblem);
             return;
         }
+        ClanSettings settings = client.getClanSettings(ClanID.CLAN);
+        if (settings != null && !canSyncRoster(settings, client.getLocalPlayer().getName()))
+        {
+            resetLogin();
+            report("SYNC: brak uprawnien Owner / Deputy Owner.");
+            return;
+        }
         String snapshot;
         try
         {
-            snapshot = checkedSnapshot(client.getClanSettings(ClanID.CLAN), client.getLocalPlayer().getName());
+            snapshot = checkedSnapshot(settings, client.getLocalPlayer().getName());
         }
         catch (RuntimeException unavailable)
         {
@@ -173,6 +187,26 @@ final class ClanRosterSync
         });
     }
 
+    /** Fail closed for unknown ranks, wrong clan or non-members; only leaders may upload. */
+    static boolean canSyncRoster(ClanSettings settings, String ownName)
+    {
+        if (settings == null || !CLAN.equalsIgnoreCase(settings.getName()) || ownName == null
+            || settings.getMembers() == null) return false;
+        int matches = 0;
+        boolean leader = false;
+        for (ClanMember member : settings.getMembers())
+        {
+            if (member != null && member.getName() != null
+                && key(net.runelite.client.util.Text.removeTags(member.getName())).equals(key(ownName)))
+            {
+                matches++;
+                ClanRank rank = member.getRank();
+                leader = ClanRank.OWNER.equals(rank) || ClanRank.DEPUTY_OWNER.equals(rank);
+            }
+        }
+        return matches == 1 && leader;
+    }
+
     static String snapshot(ClanSettings settings, String ownName)
     {
         try { return checkedSnapshot(settings, ownName); } catch (RuntimeException invalid) { return null; }
@@ -208,6 +242,7 @@ final class ClanRosterSync
         }
         if (owners != 1) throw new IllegalStateException("liczba wlascicieli: " + owners);
         if (!rows.containsKey(key(ownName))) throw new IllegalStateException("brak wlasnego nicku na liscie");
+        if (!canSyncRoster(settings, ownName)) throw new IllegalStateException("brak uprawnien Owner / Deputy Owner");
         JsonArray array = new JsonArray();
         rows.values().forEach(array::add);
         JsonObject body = new JsonObject();

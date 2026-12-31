@@ -195,7 +195,7 @@ public interface MennicaRadioConfig extends Config
         keyName = "connectToWebsite",
         name = "Polacz ze strona Mennicy",
         description = "Zaznacz, aby polaczyc RuneLite ze strona Mennicy bez wlaczania radia. Odznacz, aby rozlaczyc i odblokowac nick na stronie.",
-        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests. While connected, supported boss kills automatically send your game name, boss, kill count and event time to Mennica for the Boss Week contest. The manual SYNC button in Clan Settings sends the complete Polska clan roster (names and rank titles, including offline members); the website may publish these.",
+        warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers. It sends your character name, a pairing code and token hash to link your browser. Your game name will be used to sign radio requests. While connected, supported boss kills automatically send your game name, boss, kill count and event time to Mennica for the Boss Week contest. The manual SYNC button in Clan Settings is limited to the Polska clan Owner or Deputy Owner and sends the complete clan roster (names and rank titles, including offline members); the website may publish these.",
         section = radioSettings,
         position = 13
         )
