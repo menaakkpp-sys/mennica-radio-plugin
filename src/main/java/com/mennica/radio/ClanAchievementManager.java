@@ -92,8 +92,13 @@ final class ClanAchievementManager
     {
         if(reporterSocket==null)return;
         if(!running||!config.connectToWebsite()||!config.clanAchievementsEnabled()
-            ||client.getGameState()!=GameState.LOGGED_IN||!"https://miednica.site".equals(getServerBase()))
+            ||!"https://miednica.site".equals(getServerBase()))
         { clearReporterIdentity(); return; }
+        GameState state=client.getGameState();
+        // Preserve already accepted reports during transient world/region loading.
+        // Never register a new identity until the game is logged in again.
+        if(state==GameState.HOPPING||state==GameState.LOADING)return;
+        if(state!=GameState.LOGGED_IN){clearReporterIdentity();return;}
         String token=configManager.getConfiguration("mennica-radio","skipPairingToken");
         String player=client.getLocalPlayer()==null?"":normalizeName(client.getLocalPlayer().getName());
         String clan=client.getClanChannel()==null?"":normalizeName(client.getClanChannel().getName());
@@ -205,7 +210,7 @@ final class ClanAchievementManager
     {
         if (state != GameState.LOGGED_IN)
         {
-            clearReporterIdentity();
+            if(state!=GameState.HOPPING&&state!=GameState.LOADING)clearReporterIdentity();
             invalidateShareSession();
         }
     }
