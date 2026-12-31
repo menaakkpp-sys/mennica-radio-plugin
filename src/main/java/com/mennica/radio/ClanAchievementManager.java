@@ -91,6 +91,7 @@ final class ClanAchievementManager
     private void refreshReporterIdentity()
     {
         if(reporterSocket==null)return;
+        reporterSocket.setAchievementDiagnostics(config.rareDropDiagnosticsEnabled());
         if(!running||!config.connectToWebsite()||!config.clanAchievementsEnabled()
             ||!"https://miednica.site".equals(getServerBase()))
         { clearReporterIdentity(); return; }
@@ -481,7 +482,9 @@ final class ClanAchievementManager
             try {
                 executor.schedule(() -> clientThread.invoke(() -> {
                     refreshReporterIdentity();
-                    if(reporterCurrent(identity)&&messages.claim(session,messageKey,System.nanoTime()/1000000))dispatch.run();
+                    if(!reporterCurrent(identity)){reporterDiagnostic(messageKey,diagnosticTime,"MESSAGE_IDENTITY_CHANGED",wait);return;}
+                    if(messages.claim(session,messageKey,System.nanoTime()/1000000)){reporterDiagnostic(messageKey,diagnosticTime,"MESSAGE_FALLBACK_POST",wait);dispatch.run();}
+                    else reporterDiagnostic(messageKey,diagnosticTime,"MESSAGE_NOT_CLAIMED",wait);
                 }),wait+2,TimeUnit.MILLISECONDS);
             } catch(java.util.concurrent.RejectedExecutionException e) {
                 if(messages.release(session,messageKey)&&reporterCurrent(identity))dispatch.run();
