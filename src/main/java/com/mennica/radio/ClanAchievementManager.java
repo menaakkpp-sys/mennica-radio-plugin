@@ -78,6 +78,42 @@ final class ClanAchievementManager
 
     private final Deque<PendingDrop> pendingDrops = new ArrayDeque<>();
     private volatile boolean running;
+    private PluginNotificationSocket reporterSocket;
+    private volatile ShareSession reporterIdentity;
+    void setReporterSocket(PluginNotificationSocket socket) { reporterSocket=socket; }
+
+    private void clearReporterIdentity()
+    {
+        reporterIdentity=null;
+        if(reporterSocket!=null) reporterSocket.configureAchievements(null,null);
+    }
+
+    private void refreshReporterIdentity()
+    {
+        if(reporterSocket==null)return;
+        if(!running||!config.connectToWebsite()||!config.clanAchievementsEnabled()
+            ||client.getGameState()!=GameState.LOGGED_IN||!"https://miednica.site".equals(getServerBase()))
+        { clearReporterIdentity(); return; }
+        String token=configManager.getConfiguration("mennica-radio","skipPairingToken");
+        String player=client.getLocalPlayer()==null?"":normalizeName(client.getLocalPlayer().getName());
+        String clan=client.getClanChannel()==null?"":normalizeName(client.getClanChannel().getName());
+        if(token==null||token.isEmpty()||player.isEmpty()||clan.isEmpty()||!clan.equals(normalizeName(config.achievementClanName())))
+        { clearReporterIdentity(); return; }
+        if(reporterIdentity==null||!reporterIdentity.matches(player,clan,token))
+        {
+            clearReporterIdentity();
+            reporterIdentity=new ShareSession(player,clan,token);
+        }
+        reporterSocket.configureAchievements(token,clan);
+    }
+
+    private boolean reporterCurrent(ShareSession identity)
+    {
+        return identity!=null&&identity==reporterIdentity&&running&&config.connectToWebsite()
+            &&config.clanAchievementsEnabled()&&identity.clan.equals(normalizeName(config.achievementClanName()))
+            &&identity.token.equals(configManager.getConfiguration("mennica-radio","skipPairingToken"))
+            &&"https://miednica.site".equals(getServerBase());
+    }
     private volatile ShareSession shareSession;
     private final Object shareRequestOwner = new Object();
     private static final long CAPTURE_TIMEOUT_SECONDS = 10;
@@ -142,6 +178,7 @@ final class ClanAchievementManager
     void shutDown()
     {
         running = false;
+        clearReporterIdentity();
         invalidateShareSession();
         MennicaNetwork.cancelCalls(httpClient, this);
         if (overlay != null)
@@ -159,6 +196,7 @@ final class ClanAchievementManager
     /** Privacy changes invalidate old replies even if all feature toggles remain enabled. */
     void onPrivacySettingsChanged()
     {
+        clearReporterIdentity();
         invalidateShareSession();
         MennicaNetwork.cancelCalls(httpClient, this);
     }
@@ -167,12 +205,14 @@ final class ClanAchievementManager
     {
         if (state != GameState.LOGGED_IN)
         {
+            clearReporterIdentity();
             invalidateShareSession();
         }
     }
 
     void onGameTick()
     {
+        refreshReporterIdentity();
         refreshShareSession();
     }
 
@@ -369,7 +409,7 @@ final class ClanAchievementManager
             .header("Accept", "application/json")
             .post(RequestBody.create(JSON, gson.toJson(body)))
             .build();
-        serviceHttp.newCall(request).enqueue(new Callback()
+        Runnable dispatch = () -> serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -416,6 +456,25 @@ final class ClanAchievementManager
                 }
             }
         });
+        refreshReporterIdentity();
+        ShareSession identity=reporterIdentity;
+        if(ownAchievement||reporterSocket==null||!reporterCurrent(identity)){dispatch.run();return;}
+        String key=body.get("eventKey").getAsString();
+        AchievementPendingReports pending=reporterSocket.achievementPending();
+        long generation=pending.generation();
+        long delay=reporterSocket.achievementDelay(key,false);
+        AchievementPendingReports.Decision decision=pending.offer(generation,key,false,delay,System.nanoTime()/1000000);
+        if(decision==AchievementPendingReports.Decision.SEND_NOW){dispatch.run();return;}
+        if(decision==AchievementPendingReports.Decision.SUPPRESS)return;
+        try {
+            executor.schedule(() -> clientThread.invoke(() -> {
+                refreshReporterIdentity();
+                if(!reporterCurrent(identity))return;
+                if(pending.generation()!=generation || pending.claim(generation,key,System.nanoTime()/1000000))dispatch.run();
+            }),delay+2,TimeUnit.MILLISECONDS);
+        } catch(java.util.concurrent.RejectedExecutionException e){
+            if(pending.release(generation,key)&&reporterCurrent(identity))dispatch.run();
+        }
     }
 
     /** Upload only the exact in-memory screenshot from the current manual capture attempt. */
