@@ -23,22 +23,22 @@ final class PluginNotificationSocket
     }
     synchronized void configureAchievements(String token,String clan) {
         boolean enabled=token!=null&&token.matches("[A-Za-z0-9_-]{40,60}")&&clan!=null&&!clan.isEmpty()&&clan.length()<=40;
-        if(enabled==achievementWanted&&java.util.Objects.equals(token,achievementToken)&&java.util.Objects.equals(clan,achievementClan))return;
+        if(enabled==achievementWanted&&java.util.Objects.equals(enabled?token:null,achievementToken)&&java.util.Objects.equals(enabled?clan:null,achievementClan))return;
         if(socket!=null&&achievementOffered&&achievementReady)
             socket.send("{\"version\":1,\"type\":\"achievement-unregister\"}");
         achievementWanted=enabled;achievementToken=enabled?token:null;achievementClan=enabled?clan:null;
         achievementFallback=false;
+        achievementPending.reset();
         // A fresh socket prevents late messages from the old identity being accepted.
-        if(socket!=null&&achievementOffered)fail(socket,false,System.nanoTime());
+        if(socket!=null&&(achievementOffered||enabled))fail(socket,false,System.nanoTime());
         else resetAchievements();
     }
     private void resetAchievements(){
         achievementOffered=false;achievementReady=false;achievementAck=false;achievementSelf=null;
         achievementMembers=java.util.Collections.emptyList();achievementSentAt=0;achievementAttempts=0;
-        achievementPending.reset();
     }
     private void registerAchievements(long now){
-        if(!achievementWanted||!achievementOffered||!achievementReady||achievementAck||socket==null||achievementAttempts>=3)return;
+        if(!achievementWanted||!achievementOffered||!achievementReady||achievementSelf!=null||socket==null||achievementAttempts>=3)return;
         if(achievementSentAt!=0&&now-achievementSentAt<TimeUnit.SECONDS.toNanos(5))return;
         JsonObject m=new JsonObject();m.addProperty("version",1);m.addProperty("type","achievement-register");
         m.addProperty("token",achievementToken);m.addProperty("clan",achievementClan);
@@ -70,8 +70,7 @@ final class PluginNotificationSocket
                 return true;
             }
         }catch(RuntimeException ignored){ /* Optional protocol must not disable unrelated features. */ }
-        achievementAck=false;achievementReady=false;achievementMembers=java.util.Collections.emptyList();
-        achievementPending.reset();
+        achievementAck=false;achievementReady=false;achievementSelf=null;achievementMembers=java.util.Collections.emptyList();
         return true;
     }
     private boolean ready, unsupported, cofferReady;
