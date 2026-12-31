@@ -469,6 +469,25 @@ final class ClanAchievementManager
         refreshReporterIdentity();
         ShareSession identity=reporterIdentity;
         if(ownAchievement||reporterSocket==null||!reporterCurrent(identity)){dispatch.run();return;}
+        if(reporterSocket.achievementMessageAck()) {
+            String messageKey=sha256Hex(body.get("rawMessage").getAsString().trim());
+            AchievementMessagePending messages=reporterSocket.achievementMessagePending();
+            long session=messages.generation();
+            long wait=reporterSocket.achievementMessageDelay(messageKey);
+            AchievementPendingReports.Decision choice=messages.offer(session,messageKey,wait,System.nanoTime()/1000000);
+            reporterDiagnostic(messageKey,diagnosticTime,"MESSAGE_"+choice.name(),wait);
+            if(choice==AchievementPendingReports.Decision.SEND_NOW){dispatch.run();return;}
+            if(choice==AchievementPendingReports.Decision.SUPPRESS)return;
+            try {
+                executor.schedule(() -> clientThread.invoke(() -> {
+                    refreshReporterIdentity();
+                    if(reporterCurrent(identity)&&messages.claim(session,messageKey,System.nanoTime()/1000000))dispatch.run();
+                }),wait+2,TimeUnit.MILLISECONDS);
+            } catch(java.util.concurrent.RejectedExecutionException e) {
+                if(messages.release(session,messageKey)&&reporterCurrent(identity))dispatch.run();
+            }
+            return;
+        }
         String key=body.get("eventKey").getAsString();
         AchievementPendingReports pending=reporterSocket.achievementPending();
         long generation=pending.generation();
