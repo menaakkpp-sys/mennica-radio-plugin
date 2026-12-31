@@ -24,6 +24,12 @@ public class AchievementReporterElectionTest {
             assertEquals(1500L,(long)Collections.min(delays));
         }
     }
+    @Test public void crossLanguageReferenceVector() {
+        List<String> ids=roster(5);
+        int[] order={5,3,1,4,2};
+        for(int rank=0;rank<order.length;rank++)
+            assertEquals(1500L+750L*rank,AchievementReporterElection.delayMillis(KEY,false,ids.get(order[rank]-1),ids));
+    }
     @Test public void orderIndependent() {
         List<String> ids=roster(25), reversed=new ArrayList<>(ids);
         Collections.reverse(reversed);
