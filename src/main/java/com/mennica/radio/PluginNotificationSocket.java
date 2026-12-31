@@ -22,13 +22,22 @@ final class PluginNotificationSocket
             int count=achievementMembers.size();
             long step=Math.min(750,2500/Math.max(1,count-1));
             long rank=delay>=1000?(delay-1000)/step+1:0;
+            recordAchievementDiagnostic("Election "+rank+"/"+count+" | "+delay+" ms");
             ACHIEVEMENT_LOG.info("MENNICA message election key={} reporters={} rank={} delayMs={}",key,count,rank,delay);
         }
         return delay;
     }
     private boolean achievementDiagnostics;
+    private final java.util.Deque<String> achievementDiagnosticEntries=new java.util.ArrayDeque<>();
+    synchronized java.util.List<String> achievementDiagnosticSnapshot() { return new java.util.ArrayList<>(achievementDiagnosticEntries); }
+    synchronized void clearAchievementDiagnostics() { achievementDiagnosticEntries.clear(); }
+    synchronized void recordAchievementDiagnostic(String entry) {
+        if(!achievementDiagnostics)return;
+        achievementDiagnosticEntries.addFirst(entry);
+        while(achievementDiagnosticEntries.size()>6)achievementDiagnosticEntries.removeLast();
+    }
     private static final org.slf4j.Logger ACHIEVEMENT_LOG=org.slf4j.LoggerFactory.getLogger(PluginNotificationSocket.class);
-    synchronized void setAchievementDiagnostics(boolean enabled) { achievementDiagnostics=enabled; }
+    synchronized void setAchievementDiagnostics(boolean enabled) { achievementDiagnostics=enabled; if(!enabled)achievementDiagnosticEntries.clear(); }
     private long achievementSentAt;
     private int achievementAttempts;
     private boolean achievementAck, achievementMessageOffered, achievementMessageAck;
@@ -90,6 +99,7 @@ final class PluginNotificationSocket
                     String remaining=m.get("remainingMs").getAsString();
                     if(remaining.matches("[0-9]{1,4}")) {
                         long elapsed=achievementMessagePending.acknowledge(key,Long.parseLong(remaining),System.nanoTime()/1000000);
+                        if(AchievementReporterElection.validKey(key))recordAchievementDiagnostic(elapsed>=0?"ACK matched | "+elapsed+" ms":"ACK unmatched");
                         if(achievementDiagnostics&&AchievementReporterElection.validKey(key))
                             ACHIEVEMENT_LOG.info("MENNICA message ACK key={} matched={} elapsedMs={} remainingMs={}",key,elapsed>=0,elapsed,remaining);
                     }
