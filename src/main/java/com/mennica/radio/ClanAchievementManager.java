@@ -21,6 +21,7 @@ import java.util.Deque;
 import java.util.Locale;
 import java.util.Optional;
 import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -369,7 +370,14 @@ final class ClanAchievementManager
 
         try (ByteArrayOutputStream output = new ByteArrayOutputStream())
         {
-            ImageIO.write(screenshot, "png", output);
+            // Keep PNG encoding in memory without ImageIO disk caching.
+            try (MemoryCacheImageOutputStream imageOutput = new MemoryCacheImageOutputStream(output))
+            {
+                if (!ImageIO.write(screenshot, "png", imageOutput))
+                {
+                    throw new IOException("PNG writer unavailable");
+                }
+            }
             JsonObject body = new JsonObject();
             body.addProperty("token", configManager.getConfiguration("mennica-radio", "skipPairingToken"));
             body.addProperty("achievementId", pending.achievementId);
