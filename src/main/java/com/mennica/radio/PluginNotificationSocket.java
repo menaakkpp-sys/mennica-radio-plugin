@@ -10,6 +10,69 @@ final class PluginNotificationSocket
 {
     private final NotificationPushCadence cadence = new NotificationPushCadence();
     private WebSocket socket;
+    private boolean achievementWanted, achievementOffered, achievementFallback, achievementReady;
+    private String achievementToken, achievementClan, achievementSelf;
+    private java.util.List<String> achievementMembers = java.util.Collections.emptyList();
+    private final AchievementPendingReports achievementPending = new AchievementPendingReports();
+    private long achievementSentAt;
+    private int achievementAttempts;
+    private boolean achievementAck;
+    synchronized AchievementPendingReports achievementPending() { return achievementPending; }
+    synchronized long achievementDelay(String key, boolean owner) {
+        return achievementAck ? AchievementReporterElection.delayMillis(key,owner,achievementSelf,achievementMembers) : 0;
+    }
+    synchronized void configureAchievements(String token,String clan) {
+        boolean enabled=token!=null&&token.matches("[A-Za-z0-9_-]{40,60}")&&clan!=null&&!clan.isEmpty()&&clan.length()<=80;
+        if(enabled==achievementWanted&&java.util.Objects.equals(token,achievementToken)&&java.util.Objects.equals(clan,achievementClan))return;
+        if(socket!=null&&achievementOffered&&achievementReady)
+            socket.send("{\"version\":1,\"type\":\"achievement-unregister\"}");
+        achievementWanted=enabled;achievementToken=enabled?token:null;achievementClan=enabled?clan:null;
+        achievementFallback=false;
+        // A fresh socket prevents late messages from the old identity being accepted.
+        if(socket!=null&&achievementOffered)fail(socket,false,System.nanoTime());
+        else resetAchievements();
+    }
+    private void resetAchievements(){
+        achievementOffered=false;achievementReady=false;achievementAck=false;achievementSelf=null;
+        achievementMembers=java.util.Collections.emptyList();achievementSentAt=0;achievementAttempts=0;
+        achievementPending.reset();
+    }
+    private void registerAchievements(long now){
+        if(!achievementWanted||!achievementOffered||!achievementReady||achievementAck||socket==null||achievementAttempts>=3)return;
+        if(achievementSentAt!=0&&now-achievementSentAt<TimeUnit.SECONDS.toNanos(5))return;
+        JsonObject m=new JsonObject();m.addProperty("version",1);m.addProperty("type","achievement-register");
+        m.addProperty("token",achievementToken);m.addProperty("clan",achievementClan);
+        achievementSentAt=now;achievementAttempts++;socket.send(m.toString());
+    }
+    private boolean receiveAchievement(String type,JsonObject m){
+        if(!type.startsWith("achievement-"))return false;
+        if(!achievementOffered||!achievementWanted||!ready)return true;
+        try {
+            if("achievement-registry-ready".equals(type)&&m.size()==2){achievementReady=true;registerAchievements(System.nanoTime());return true;}
+            if("achievement-roster".equals(type)&&achievementReady&&achievementAttempts>0){
+                String self=m.get("self").getAsString();
+                com.google.gson.JsonArray members=m.getAsJsonArray("members");
+                if(!AchievementReporterElection.validId(self)||members.size()>500)throw new IllegalArgumentException();
+                java.util.List<String> ids=new java.util.ArrayList<>();
+                java.util.Set<String> unique=new java.util.HashSet<>();
+                for(com.google.gson.JsonElement e:members){
+                    if(!e.isJsonPrimitive()||!e.getAsJsonPrimitive().isString())throw new IllegalArgumentException();
+                    String id=e.getAsString();if(!AchievementReporterElection.validId(id)||!unique.add(id))throw new IllegalArgumentException();ids.add(id);
+                }
+                if(!unique.contains(self))throw new IllegalArgumentException();
+                achievementSelf=self;achievementMembers=java.util.Collections.unmodifiableList(ids);
+                achievementAck=m.has("commitAck")&&m.get("commitAck").isJsonPrimitive()&&m.get("commitAck").getAsJsonPrimitive().isBoolean()&&m.get("commitAck").getAsBoolean();
+                return true;
+            }
+            if("achievement-committed".equals(type)&&achievementAck&&m.size()==3){
+                String key=m.get("eventKey").getAsString();
+                if(AchievementReporterElection.validKey(key))achievementPending.acknowledge(achievementPending.generation(),key,System.nanoTime()/1000000);
+                return true;
+            }
+        }catch(RuntimeException ignored){ /* Optional protocol must not disable unrelated features. */ }
+        achievementAck=false;achievementReady=false;achievementMembers=java.util.Collections.emptyList();
+        return true;
+    }
     private boolean ready, unsupported, cofferReady;
     private int protocolFallback;
     private long optionalRecoveryAt;
@@ -107,10 +170,11 @@ final class PluginNotificationSocket
 
     synchronized void reset() {
         stop();
+        achievementFallback=false;
         unsupported=false; protocolFallback=0; failures=0; retryAt=Long.MIN_VALUE;
     }
     synchronized void stop() {
-        WebSocket old=socket; socket=null; ready=false; cofferReady=false; partyReady=false;partyLeases.clear();resetLease();resetSession();resetTrack();resetSkip();sessionAllowed=false;socketBase=null; optionalRecoveryAt=0; skipSuspended=false; leaseSuspended=false;trackSuspended=false;sessionSuspended=false; partyRevision++; cofferValue=null; cofferUpdatedAt=0;
+        WebSocket old=socket; socket=null; ready=false; cofferReady=false; partyReady=false;partyLeases.clear();resetLease();resetSession();resetTrack();resetSkip();resetAchievements();sessionAllowed=false;socketBase=null; optionalRecoveryAt=0; skipSuspended=false; leaseSuspended=false;trackSuspended=false;sessionSuspended=false; partyRevision++; cofferValue=null; cofferUpdatedAt=0;
         if(old!=null) old.cancel();
         cadence.reset();
     }
@@ -129,6 +193,7 @@ final class PluginNotificationSocket
             if(skipPending&&now-skipSentAt>=TimeUnit.SECONDS.toNanos(10)){resetSkip();skipSuspended=true;scheduleOptionalRecovery(now);}
             if(trackPending&&now-trackSentAt>=TimeUnit.SECONDS.toNanos(10)){resetTrack();trackSuspended=true;resetSkip();scheduleOptionalRecovery(now);}
             if(sessionPending&&now-sessionSentAt>=TimeUnit.SECONDS.toNanos(10)){resetSession();sessionSuspended=true;resetSkip();scheduleOptionalRecovery(now);}
+            registerAchievements(now);
             if(!ready && now-openedAt>=TimeUnit.SECONDS.toNanos(15)) fail(socket,false,now);
             return;
         }
@@ -137,7 +202,8 @@ final class PluginNotificationSocket
         socketBase=base;
         sessionAllowed=protocolFallback<=1&&"https://miednica.site".equals(base);
         try {
-            Request request=MennicaNetwork.request(this).url(base+"/api/realtime/plugin-events"+(protocolFallback==0&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1&track=1":protocolFallback==1&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1":protocolFallback<=2?"?coffer=1&party=1&lease=1":protocolFallback==3?"?coffer=1&party=1":protocolFallback==4?"?coffer=1":"")).build();
+            achievementOffered=achievementWanted&&!achievementFallback&&sessionAllowed;
+            Request request=MennicaNetwork.request(this).url(base+"/api/realtime/plugin-events"+(protocolFallback==0&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1&track=1":protocolFallback==1&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1":protocolFallback<=2?"?coffer=1&party=1&lease=1":protocolFallback==3?"?coffer=1&party=1":protocolFallback==4?"?coffer=1":"")+(achievementOffered?"&achievements=1":"")).build();
             OkHttpClient nativeClient=http.newBuilder().cookieJar(CookieJar.NO_COOKIES)
                 .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
                 .followRedirects(false).followSslRedirects(false)
@@ -155,7 +221,8 @@ final class PluginNotificationSocket
                     // Old API/static page or incompatible policy: just use HTTP for this session.
                     boolean unavailable=code==200 || (code>=400 && code<500 && code!=429);
                     synchronized (PluginNotificationSocket.this) {
-                        if(ws==socket && code==400 && protocolFallback<5){protocolFallback++;fail(ws,false,System.nanoTime());}
+                        if(ws==socket && code==400 && achievementOffered){achievementFallback=true;fail(ws,false,System.nanoTime());}
+                        else if(ws==socket && code==400 && protocolFallback<5){protocolFallback++;fail(ws,false,System.nanoTime());}
                         else fail(ws,unavailable,System.nanoTime());
                     }
                 }
@@ -167,10 +234,12 @@ final class PluginNotificationSocket
     private synchronized void receive(WebSocket ws,String raw) {
         if(ws!=socket)return;
         try {
-            if(raw.length()>(sessionAllowed?4096:256))throw new IllegalArgumentException();
+            if(raw.length()>(achievementOffered?18432:sessionAllowed?4096:256))throw new IllegalArgumentException();
             JsonObject m=new JsonParser().parse(raw).getAsJsonObject();
             if(!m.get("version").getAsString().equals("1"))throw new IllegalArgumentException();
             String type=m.get("type").getAsString();
+            if(receiveAchievement(type,m))return;
+            if(raw.length()>(sessionAllowed?4096:256))throw new IllegalArgumentException();
             if("plugin-coffer-value".equals(type) && ready && cofferReady && m.size()==4) {
                 String value=m.get("value").getAsString(); long ts=m.get("updatedAt").getAsLong();
                 if(value.isEmpty()||value.length()>40||ts<=0)throw new IllegalArgumentException();
@@ -224,7 +293,7 @@ final class PluginNotificationSocket
     }
     private synchronized void fail(WebSocket ws,boolean permanent,long now) {
         if(ws!=socket)return;
-        socket=null;ready=false;cofferReady=false;partyReady=false;partyLeases.clear();resetLease();resetSession();resetTrack();resetSkip();sessionAllowed=false;socketBase=null;optionalRecoveryAt=0;skipSuspended=false;leaseSuspended=false;trackSuspended=false;sessionSuspended=false;partyRevision++;cofferValue=null;cofferUpdatedAt=0;ws.cancel();
+        socket=null;ready=false;cofferReady=false;partyReady=false;partyLeases.clear();resetLease();resetSession();resetTrack();resetSkip();resetAchievements();sessionAllowed=false;socketBase=null;optionalRecoveryAt=0;skipSuspended=false;leaseSuspended=false;trackSuspended=false;sessionSuspended=false;partyRevision++;cofferValue=null;cofferUpdatedAt=0;ws.cancel();
         if(permanent)unsupported=true;
         else scheduleRetry(now);
     }
