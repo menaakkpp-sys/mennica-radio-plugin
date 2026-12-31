@@ -207,6 +207,7 @@ public class MennicaRadioPlugin extends Plugin
         configManager.setConfiguration("mennica-radio", "rareDropDiagnosticsLiveSubmit", false);
         rareDropDiagnosticOverlay = new RareDropDiagnosticOverlay();
         overlayManager.add(rareDropDiagnosticOverlay);
+        clanAchievementManager.setReporterSocket(notificationSocket);
         clanAchievementManager.startUp();
         bossWeekManager.start();
         clanRosterSync.start();
