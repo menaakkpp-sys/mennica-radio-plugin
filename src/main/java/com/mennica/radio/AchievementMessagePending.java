@@ -28,18 +28,19 @@ final class AchievementMessagePending {
         observed.put(key,now);
         return AchievementPendingReports.Decision.WAIT;
     }
-    synchronized void acknowledge(String key,long remaining,long now) {
-        if(!AchievementReporterElection.validKey(key)||remaining<=0||remaining>5000)return;
+    synchronized long acknowledge(String key,long remaining,long now) {
+        if(!AchievementReporterElection.validKey(key)||remaining<=0||remaining>5000)return -1;
         expire(now);
         Long seen=observed.get(key);
         // A message ACK can only cancel an occurrence already observed locally.
         // Never pre-cache an unmatched ACK for a future identical CC message.
-        if(seen==null || now-seen>=5000)return;
+        if(seen==null || now-seen>=5000)return -1;
         pending.remove(key); observed.remove(key);
         if(!acknowledged.containsKey(key)&&acknowledged.size()>=LIMIT)
             acknowledged.remove(acknowledged.keySet().iterator().next());
         // Never extend a cached ACK on repeat delivery.
         acknowledged.merge(key,Math.min(now+remaining,seen+5000),Math::min);
+        return now-seen;
     }
     synchronized boolean claim(long session,String key,long now) {
         if(session!=generation)return false;
