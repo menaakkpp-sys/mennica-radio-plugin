@@ -10,7 +10,7 @@ public class AchievementMultiClientScenarioTest {
     private static final String KEY = String.format("%064x", 42);
     private static final int[] COUNTS = {1, 5, 10, 25, 50, 100};
 
-    private static int simulate(int count, boolean ownerPresent, boolean ackDelivered) {
+    private static int simulate(int count, boolean ownerPresent, boolean ackDelivered, long ackLatency) {
         List<String> roster = new ArrayList<>();
         for (int i=1; i<=count; i++) roster.add(String.format("%032x", i));
         List<AchievementMessagePending> clients = new ArrayList<>();
@@ -25,33 +25,46 @@ public class AchievementMultiClientScenarioTest {
             assertNull(deadlines.put(delay, i));
         }
         // Model ACK delivered after all witnesses observed the event, before the next deadline.
-        if (ownerPresent && ackDelivered)
-            for (AchievementMessagePending p : clients) p.acknowledge(KEY, 4999, 1);
+        long ackAt = ownerPresent && ackDelivered ? ackLatency : Long.MAX_VALUE;
+        boolean delivered = false;
         for (Map.Entry<Long,Integer> e : deadlines.entrySet()) {
             long now=e.getKey();
+            if (!delivered && ackAt <= now) {
+                for (AchievementMessagePending peer : clients)
+                    peer.acknowledge(KEY, 5000-ackLatency, ackAt);
+                delivered=true;
+            }
             AchievementMessagePending p=clients.get(e.getValue());
             if (!p.claim(p.generation(), KEY, now)) continue;
             posts++;
-            if (ackDelivered)
-                for (AchievementMessagePending peer : clients)
-                    peer.acknowledge(KEY, 4999, now+1);
+            if (ackDelivered && ackAt==Long.MAX_VALUE) ackAt=now+ackLatency;
         }
         return posts;
     }
 
     @Test public void ownerPresentAndPromptAck() {
-        for (int n : COUNTS) assertEquals("clients="+n, 1, simulate(n,true,true));
+        for (int n : COUNTS) assertEquals("clients="+n, 1, simulate(n,true,true,1));
     }
 
     @Test public void absentOwnerAndPromptAck() {
-        for (int n : COUNTS) assertEquals("clients="+n, 1, simulate(n,false,true));
+        for (int n : COUNTS) assertEquals("clients="+n, 1, simulate(n,false,true,1));
     }
 
     @Test public void lostAckPreservesAllFallbacks() {
         for (int n : COUNTS) {
-            assertEquals(n, simulate(n,true,false));
-            assertEquals(n, simulate(n,false,false));
+            assertEquals(n, simulate(n,true,false,1));
+            assertEquals(n, simulate(n,false,false,1));
         }
+    }
+
+    @Test public void delayedAckAllowsOnlyReportsDueBeforeDelivery() {
+        for (int n : COUNTS) {
+            int posts=simulate(n,false,true,250);
+            assertTrue(posts>=1 && posts<=n);
+            assertTrue(simulate(n,true,true,500)<=simulate(n,true,true,2000));
+        }
+        assertEquals(2,simulate(5,false,true,800));
+        assertEquals(3,simulate(5,true,true,2000));
     }
 
     @Test public void differentEventKeysAreNotCancelledByExactAck() {
