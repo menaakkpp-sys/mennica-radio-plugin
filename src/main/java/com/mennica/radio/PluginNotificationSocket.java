@@ -17,8 +17,18 @@ final class PluginNotificationSocket
     private final AchievementMessagePending achievementMessagePending = new AchievementMessagePending();
     synchronized AchievementMessagePending achievementMessagePending() { return achievementMessagePending; }
     synchronized long achievementMessageDelay(String key) {
-        return achievementMessageAck ? AchievementMessageElection.delayMillis(key,false,achievementSelf,achievementMembers) : 0;
+        long delay=achievementMessageAck ? AchievementMessageElection.delayMillis(key,false,achievementSelf,achievementMembers) : 0;
+        if(achievementDiagnostics) {
+            int count=achievementMembers.size();
+            long step=Math.min(750,2500/Math.max(1,count-1));
+            long rank=delay>=1000?(delay-1000)/step+1:0;
+            ACHIEVEMENT_LOG.info("MENNICA message election key={} reporters={} rank={} delayMs={}",key,count,rank,delay);
+        }
+        return delay;
     }
+    private boolean achievementDiagnostics;
+    private static final org.slf4j.Logger ACHIEVEMENT_LOG=org.slf4j.LoggerFactory.getLogger(PluginNotificationSocket.class);
+    synchronized void setAchievementDiagnostics(boolean enabled) { achievementDiagnostics=enabled; }
     private long achievementSentAt;
     private int achievementAttempts;
     private boolean achievementAck, achievementMessageOffered, achievementMessageAck;
@@ -78,7 +88,11 @@ final class PluginNotificationSocket
                 if(achievementMessageAck&&m.size()==4&&m.has("messageKey")&&m.has("remainingMs")) {
                     String key=m.get("messageKey").getAsString();
                     String remaining=m.get("remainingMs").getAsString();
-                    if(remaining.matches("[0-9]{1,4}"))achievementMessagePending.acknowledge(key,Long.parseLong(remaining),System.nanoTime()/1000000);
+                    if(remaining.matches("[0-9]{1,4}")) {
+                        long elapsed=achievementMessagePending.acknowledge(key,Long.parseLong(remaining),System.nanoTime()/1000000);
+                        if(achievementDiagnostics&&AchievementReporterElection.validKey(key))
+                            ACHIEVEMENT_LOG.info("MENNICA message ACK key={} matched={} elapsedMs={} remainingMs={}",key,elapsed>=0,elapsed,remaining);
+                    }
                 }
                 return true;
             }
