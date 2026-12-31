@@ -694,9 +694,6 @@ public class MennicaRadioPlugin extends Plugin
 
     private void publishDiagnosticClanMessage(String playerName, String message)
     {
-        // Display locally in the CC tab without posting a second ChatMessage event.
-        // The unmarked fixture below is used only by the explicit diagnostic path.
-        client.addChatMessage(ChatMessageType.CLAN_MESSAGE, playerName, "[TEST] " + message, playerName, false);
         processClanDiagnosticMessage(ChatMessageType.CLAN_MESSAGE, message, true);
         String local = client.getLocalPlayer() == null ? "" : client.getLocalPlayer().getName();
         // Only explicit own-player live tests go through Mennica's real reporting path.
