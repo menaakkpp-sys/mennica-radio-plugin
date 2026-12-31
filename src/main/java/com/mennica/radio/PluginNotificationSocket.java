@@ -22,7 +22,7 @@ final class PluginNotificationSocket
         return achievementAck ? AchievementReporterElection.delayMillis(key,owner,achievementSelf,achievementMembers) : 0;
     }
     synchronized void configureAchievements(String token,String clan) {
-        boolean enabled=token!=null&&token.matches("[A-Za-z0-9_-]{40,60}")&&clan!=null&&!clan.isEmpty()&&clan.length()<=80;
+        boolean enabled=token!=null&&token.matches("[A-Za-z0-9_-]{40,60}")&&clan!=null&&!clan.isEmpty()&&clan.length()<=40;
         if(enabled==achievementWanted&&java.util.Objects.equals(token,achievementToken)&&java.util.Objects.equals(clan,achievementClan))return;
         if(socket!=null&&achievementOffered&&achievementReady)
             socket.send("{\"version\":1,\"type\":\"achievement-unregister\"}");
@@ -71,6 +71,7 @@ final class PluginNotificationSocket
             }
         }catch(RuntimeException ignored){ /* Optional protocol must not disable unrelated features. */ }
         achievementAck=false;achievementReady=false;achievementMembers=java.util.Collections.emptyList();
+        achievementPending.reset();
         return true;
     }
     private boolean ready, unsupported, cofferReady;
