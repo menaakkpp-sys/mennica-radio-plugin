@@ -21,6 +21,7 @@ import java.util.Deque;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import javax.inject.Inject;
@@ -77,6 +78,9 @@ final class ClanAchievementManager
 
     private final Deque<PendingDrop> pendingDrops = new ArrayDeque<>();
     private volatile boolean running;
+    private volatile ShareSession shareSession;
+    private final Object shareRequestOwner = new Object();
+    private static final long CAPTURE_TIMEOUT_SECONDS = 10;
     private DropShareOverlay overlay;
     private MouseAdapter mouseListener;
 
@@ -138,6 +142,7 @@ final class ClanAchievementManager
     void shutDown()
     {
         running = false;
+        invalidateShareSession();
         MennicaNetwork.cancelCalls(httpClient, this);
         if (overlay != null)
         {
@@ -149,20 +154,74 @@ final class ClanAchievementManager
             mouseManager.unregisterMouseListener(mouseListener);
             mouseListener = null;
         }
-        synchronized (pendingDrops)
+    }
+
+    /** Privacy changes invalidate old replies even if all feature toggles remain enabled. */
+    void onPrivacySettingsChanged()
+    {
+        invalidateShareSession();
+        MennicaNetwork.cancelCalls(httpClient, this);
+    }
+
+    void onGameStateChanged(GameState state)
+    {
+        if (state != GameState.LOGGED_IN)
         {
-            pendingDrops.clear();
+            invalidateShareSession();
         }
     }
 
-    /** Clear pending sharing state when relevant consent is withdrawn. */
-    void onPrivacySettingsChanged()
+    void onGameTick()
     {
-        if (!config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled())
+        refreshShareSession();
+    }
+
+    private void invalidateShareSession()
+    {
+        synchronized (pendingDrops)
         {
-            synchronized (pendingDrops) { pendingDrops.clear(); }
-            MennicaNetwork.cancelCalls(httpClient, this);
+            shareSession = null;
+            pendingDrops.clear();
+            MennicaNetwork.cancelCalls(httpClient, shareRequestOwner);
         }
+    }
+
+    /** Read game identity on the client thread only. The session object is a generation marker. */
+    private ShareSession refreshShareSession()
+    {
+        if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled()
+            || !config.dropShareButtonEnabled() || client.getGameState() != GameState.LOGGED_IN)
+        {
+            if (shareSession != null) invalidateShareSession();
+            return null;
+        }
+        String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
+        String player = client.getLocalPlayer() == null ? "" : normalizeName(client.getLocalPlayer().getName());
+        String clan = client.getClanChannel() == null ? "" : normalizeName(client.getClanChannel().getName());
+        synchronized (pendingDrops)
+        {
+            boolean eligible = running && config.connectToWebsite() && config.clanAchievementsEnabled()
+                && config.dropShareButtonEnabled() && client.getGameState() == GameState.LOGGED_IN
+                && token != null && !token.isEmpty() && !player.isEmpty() && !clan.isEmpty()
+                && clan.equals(normalizeName(config.achievementClanName()));
+            if (shareSession != null && (!eligible || !shareSession.matches(player, clan, token)))
+            {
+                invalidateShareSession();
+            }
+            if (eligible && shareSession == null)
+            {
+                shareSession = new ShareSession(player, clan, token);
+            }
+            return shareSession;
+        }
+    }
+
+    private boolean isSessionCurrent(ShareSession session)
+    {
+        return session != null && shareSession == session && running && config.connectToWebsite()
+            && config.clanAchievementsEnabled() && config.dropShareButtonEnabled()
+            && session.clan.equals(normalizeName(config.achievementClanName()))
+            && session.token.equals(configManager.getConfiguration("mennica-radio", "skipPairingToken"));
     }
 
     /** Gate the selected clan and consent, classify the system event and send the parsed payload. */
@@ -285,6 +344,7 @@ final class ClanAchievementManager
             ? "" : client.getLocalPlayer().getName();
         if (localPlayerName == null || localPlayerName.isEmpty()) return;
         final boolean ownAchievement = normalizeName(localPlayerName).equals(normalizeName(playerName));
+        final ShareSession eventSession = refreshShareSession();
         JsonObject body = new JsonObject();
         body.addProperty("token", token);
         body.addProperty("eventKey", sha256Hex(event.getTimestamp() + "|" + message));
@@ -328,8 +388,8 @@ final class ClanAchievementManager
                         return;
                     }
                     JsonObject payload = gson.fromJson(closeable.body().charStream(), JsonObject.class);
-                    if (!ownAchievement || !running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || !config.dropShareButtonEnabled()
-                        || payload == null || !payload.has("canShare") || !payload.get("canShare").getAsBoolean()
+                    if (!ownAchievement || !isSessionCurrent(eventSession)
+                        || !eventSession.token.equals(token) || payload == null || !payload.has("canShare") || !payload.get("canShare").getAsBoolean()
                         || !payload.has("shareToken") || !payload.has("achievementId"))
                     {
                         return;
@@ -342,10 +402,11 @@ final class ClanAchievementManager
                     }
                     synchronized (pendingDrops)
                     {
+                        if (!isSessionCurrent(eventSession)) return;
                         boolean queued = pendingDrops.stream().anyMatch(drop -> drop.achievementId == achievementId);
                         if (!queued)
                         {
-                            pendingDrops.addLast(new PendingDrop(achievementId, shareToken, shareItemName, shareValueGp, config.dropShareDurationSeconds()));
+                            pendingDrops.addLast(new PendingDrop(achievementId, shareToken, shareItemName, shareValueGp, config.dropShareDurationSeconds(), eventSession));
                         }
                     }
                 }
@@ -357,28 +418,23 @@ final class ClanAchievementManager
         });
     }
 
-    /** Upload only the screenshot matching the pending manual share request. */
+    /** Upload only the exact in-memory screenshot from the current manual capture attempt. */
     void onScreenshotTaken(ScreenshotTaken event)
     {
-        PendingDrop pending = peekPendingDrop();
-        if (pending == null || event == null || !isShareActive(pending))
-        {
-            return;
-        }
+        if (event == null || event.getScreenshot() == null) return;
+        final PendingDrop pending;
+        final CaptureAttempt attempt;
         BufferedImage screenshot = event.getScreenshot();
         synchronized (pendingDrops)
         {
-            // Match the exact in-memory screenshot from our manual request, not a file path.
-            if (pendingDrops.peekFirst() != pending || screenshot == null || pending.expectedScreenshot != screenshot)
-            {
-                return;
-            }
-            pending.expectedScreenshot = null;
+            pending = pendingDrops.peekFirst();
+            attempt = pending == null ? null : pending.attempt;
+            if (!isShareActive(pending, attempt) || attempt.expectedScreenshot != screenshot) return;
+            attempt.expectedScreenshot = null;
         }
 
         try (ByteArrayOutputStream output = new ByteArrayOutputStream())
         {
-            // Keep PNG encoding in memory without ImageIO disk caching.
             try (MemoryCacheImageOutputStream imageOutput = new MemoryCacheImageOutputStream(output))
             {
                 if (!ImageIO.write(screenshot, "png", imageOutput))
@@ -387,129 +443,139 @@ final class ClanAchievementManager
                 }
             }
             JsonObject body = new JsonObject();
-            body.addProperty("token", configManager.getConfiguration("mennica-radio", "skipPairingToken"));
+            body.addProperty("token", pending.session.token);
             body.addProperty("achievementId", pending.achievementId);
             body.addProperty("shareToken", pending.shareToken);
             body.addProperty("imageBase64", Base64.getEncoder().encodeToString(output.toByteArray()));
-
             String base = getServerBase();
             if (base.isEmpty())
             {
-                pending.screenshotInProgress = false;
+                finishAttempt(pending, attempt, false, "Could not share drop screenshot.");
                 return;
             }
-            Request request = MennicaNetwork.request(this)
+            Request request = MennicaNetwork.request(shareRequestOwner)
                 .url(base + "/api/clan/drops/share")
                 .header("Accept", "application/json")
                 .post(RequestBody.create(JSON, gson.toJson(body)))
                 .build();
-            if (!isShareActive(pending))
+            synchronized (pendingDrops)
             {
-                pending.screenshotInProgress = false;
-                return;
-            }
-            serviceHttp.newCall(request).enqueue(new Callback()
-            {
-                @Override
-                public void onFailure(Call call, IOException exception)
+                if (!isShareActive(pending, attempt)) return;
+                attempt.uploadStarted = true;
+                serviceHttp.newCall(request).enqueue(new Callback()
                 {
-                    pending.screenshotInProgress = false;
-                    log.warn("Could not upload Clan drop screenshot", exception);
-                    notifyUser("Drop screenshot upload failed. You can try sharing again.");
-                }
-
-                @Override
-                public void onResponse(Call call, Response response) throws IOException
-                {
-                    try (Response closeable = response)
+                    @Override public void onFailure(Call call, IOException exception)
                     {
-                        if (!closeable.isSuccessful())
+                        if (!call.isCanceled())
                         {
-                            pending.screenshotInProgress = false;
-                            notifyUser("Drop screenshot upload failed. HTTP " + closeable.code());
-                            return;
+                            log.warn("Could not upload Clan drop screenshot", exception);
+                            finishAttempt(pending, attempt, false, "Drop screenshot upload failed. You can try sharing again.");
                         }
-                        synchronized (pendingDrops)
-                        {
-                            pendingDrops.removeIf(drop -> drop.achievementId == pending.achievementId);
-                        }
-                        notifyUser("Drop screenshot shared with the clan gallery.");
                     }
-                }
-            });
+
+                    @Override public void onResponse(Call call, Response response) throws IOException
+                    {
+                        try (Response closeable = response)
+                        {
+                            if (!call.isCanceled())
+                            {
+                                finishAttempt(pending, attempt, closeable.isSuccessful(), closeable.isSuccessful()
+                                    ? "Drop screenshot shared with the clan gallery."
+                                    : "Drop screenshot upload failed. HTTP " + closeable.code());
+                            }
+                        }
+                    }
+                });
+            }
         }
         catch (IOException | RuntimeException exception)
         {
-            pending.screenshotInProgress = false;
             log.warn("Could not prepare Clan drop screenshot", exception);
-            notifyUser("Could not prepare drop screenshot for upload.");
+            finishAttempt(pending, attempt, false, "Could not prepare drop screenshot for upload.");
         }
     }
 
     /** Start capture only after an eligible user click and current consent checks. */
     private void captureNextDrop()
     {
-        PendingDrop pending = peekPendingDrop();
-        if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled()
-            || pending.expiresAt <= System.currentTimeMillis())
+        refreshShareSession();
+        final PendingDrop pending;
+        final CaptureAttempt attempt = new CaptureAttempt();
+        synchronized (pendingDrops)
         {
-            return;
+            pending = pendingDrops.peekFirst();
+            if (pending == null || !isSessionCurrent(pending.session) || pending.attempt != null
+                || pending.expiresAt <= System.currentTimeMillis()) return;
+            pending.attempt = attempt;
         }
-        String token = configManager.getConfiguration("mennica-radio", "skipPairingToken");
-        if (token == null || token.isEmpty())
-        {
-            notifyUser("Pair RuneLite with the Mennica website before sharing a drop.");
-            return;
-        }
-        pending.screenshotInProgress = true;
         try
         {
+            // A missing frame or stalled pre-upload operation must not hold the queue indefinitely.
+            executor.schedule(() ->
+            {
+                synchronized (pendingDrops)
+                {
+                    if (isShareActive(pending, attempt) && !attempt.uploadStarted)
+                    {
+                        finishAttempt(pending, attempt, false, "Drop screenshot capture timed out. You can try sharing again.");
+                    }
+                }
+            }, CAPTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
             drawManager.requestNextFrameListener(image ->
             {
-                if (!isShareActive(pending) || client.getGameState() != GameState.LOGGED_IN)
-                {
-                    pending.screenshotInProgress = false;
-                    return;
-                }
+                refreshShareSession();
+                if (!isShareActive(pending, attempt)) return;
                 try
                 {
-                    // DrawManager can share a frame with other listeners. Make our own
-                    // copy so a separate RuneLite screenshot never matches our request.
+                    // DrawManager may share a frame with other listeners; copy it to a unique image.
                     BufferedImage frame = ImageUtil.bufferedImageFromImage(image);
                     BufferedImage screenshot = new BufferedImage(frame.getColorModel(),
                         frame.copyData(null), frame.isAlphaPremultiplied(), null);
-                    executor.submit(() -> saveSharedScreenshot(pending, screenshot));
+                    executor.submit(() -> saveSharedScreenshot(pending, attempt, screenshot));
                 }
                 catch (RuntimeException exception)
                 {
-                    pending.screenshotInProgress = false;
                     log.warn("Could not capture Clan drop screenshot", exception);
-                    notifyUser("Could not capture drop screenshot.");
+                    finishAttempt(pending, attempt, false, "Could not capture drop screenshot.");
                 }
             });
         }
         catch (RuntimeException exception)
         {
-            pending.screenshotInProgress = false;
             log.warn("Could not capture Clan drop screenshot", exception);
-            notifyUser("Could not capture drop screenshot.");
+            finishAttempt(pending, attempt, false, "Could not capture drop screenshot.");
         }
     }
 
-    private boolean isShareActive(PendingDrop pending)
+    private boolean isShareActive(PendingDrop pending, CaptureAttempt attempt)
     {
-        return running && config.connectToWebsite() && config.clanAchievementsEnabled()
-            && config.dropShareButtonEnabled() && pending.screenshotInProgress && peekPendingDrop() == pending;
-    }
-
-    private void saveSharedScreenshot(PendingDrop pending, BufferedImage screenshot)
-    {
-        if (!isShareActive(pending))
+        synchronized (pendingDrops)
         {
-            pending.screenshotInProgress = false;
-            return;
+            return pending != null && attempt != null && pendingDrops.peekFirst() == pending
+                && pending.attempt == attempt && isSessionCurrent(pending.session);
         }
-        pending.expectedScreenshot = screenshot;
+    }
+
+    private void finishAttempt(PendingDrop pending, CaptureAttempt attempt, boolean success, String message)
+    {
+        synchronized (pendingDrops)
+        {
+            if (!isShareActive(pending, attempt)) return;
+            attempt.expectedScreenshot = null;
+            pending.attempt = null;
+            if (success || pending.expiresAt <= System.currentTimeMillis()) pendingDrops.removeFirst();
+        }
+        clientThread.invoke(() -> { if (isSessionCurrent(pending.session)) notifyUser(message); });
+    }
+
+    private void saveSharedScreenshot(PendingDrop pending, CaptureAttempt attempt, BufferedImage screenshot)
+    {
+        synchronized (pendingDrops)
+        {
+            if (!isShareActive(pending, attempt)) return;
+            attempt.expectedScreenshot = screenshot;
+        }
         try
         {
             // RuneLite owns the file write and posts ScreenshotTaken synchronously on success.
@@ -522,15 +588,12 @@ final class ClanAchievementManager
         }
         finally
         {
-            // If RuneLite could not save the image, no matching event was delivered.
-            // Release the captured image and permit another manual attempt.
-            if (pending.expectedScreenshot == screenshot)
+            synchronized (pendingDrops)
             {
-                pending.expectedScreenshot = null;
-                pending.screenshotInProgress = false;
-                if (running && peekPendingDrop() == pending)
+                if (attempt.expectedScreenshot == screenshot)
                 {
-                    notifyUser("Could not save drop screenshot. You can try sharing again.");
+                    attempt.expectedScreenshot = null;
+                    finishAttempt(pending, attempt, false, "Could not save drop screenshot. You can try sharing again.");
                 }
             }
         }
@@ -624,7 +687,7 @@ final class ClanAchievementManager
         public Dimension render(Graphics2D graphics)
         {
             PendingDrop pending = peekPendingDrop();
-            if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || pending == null || pending.screenshotInProgress || !config.dropShareButtonEnabled())
+            if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || pending == null || !isSessionCurrent(pending.session) || pending.attempt != null || !config.dropShareButtonEnabled())
             {
                 shareButton = new Rectangle();
                 return null;
@@ -635,7 +698,7 @@ final class ClanAchievementManager
             {
                 synchronized (pendingDrops)
                 {
-                    pendingDrops.removeIf(drop -> drop.achievementId == pending.achievementId);
+                    if (pendingDrops.peekFirst() == pending && pending.attempt == null) pendingDrops.removeFirst();
                 }
                 shareButton = new Rectangle();
                 return null;
@@ -677,7 +740,7 @@ final class ClanAchievementManager
         private boolean isShareButtonAtCanvasPoint(java.awt.Point point)
         {
             PendingDrop pending = peekPendingDrop();
-            if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || point == null || pending == null || pending.screenshotInProgress
+            if (!running || !config.connectToWebsite() || !config.clanAchievementsEnabled() || point == null || pending == null || !isSessionCurrent(pending.session) || pending.attempt != null
                 || !config.dropShareButtonEnabled() || pending.expiresAt <= System.currentTimeMillis()
                 || shareButton.isEmpty())
             {
@@ -691,6 +754,31 @@ final class ClanAchievementManager
         }
     }
 
+    private static final class ShareSession
+    {
+        private final String player;
+        private final String clan;
+        private final String token;
+
+        private ShareSession(String player, String clan, String token)
+        {
+            this.player = player;
+            this.clan = clan;
+            this.token = token;
+        }
+
+        private boolean matches(String player, String clan, String token)
+        {
+            return this.player.equals(player) && this.clan.equals(clan) && this.token.equals(token);
+        }
+    }
+
+    private static final class CaptureAttempt
+    {
+        private BufferedImage expectedScreenshot;
+        private boolean uploadStarted;
+    }
+
     private static final class PendingDrop
     {
         private final long achievementId;
@@ -699,13 +787,14 @@ final class ClanAchievementManager
         @SuppressWarnings("unused")
         private final long valueGp;
         private final long expiresAt;
-        private volatile boolean screenshotInProgress;
-        private volatile BufferedImage expectedScreenshot;
+        private final ShareSession session;
+        private volatile CaptureAttempt attempt;
 
-        private PendingDrop(long achievementId, String shareToken, String itemName, long valueGp, int durationSeconds)
+        private PendingDrop(long achievementId, String shareToken, String itemName, long valueGp, int durationSeconds, ShareSession session)
         {
             this.achievementId = achievementId;
             this.shareToken = shareToken;
+            this.session = session;
             this.itemName = itemName == null || itemName.isEmpty() ? "Drop" : itemName;
             this.valueGp = valueGp;
             this.expiresAt = System.currentTimeMillis() + Math.max(10, Math.min(120, durationSeconds)) * 1000L;

@@ -366,7 +366,9 @@ public class MennicaRadioPlugin extends Plugin
             return;
         }
 
-        if ("clanAchievementsEnabled".equals(event.getKey()) || "dropShareButtonEnabled".equals(event.getKey()) || "achievementClanName".equals(event.getKey()))
+        if ("clanAchievementsEnabled".equals(event.getKey()) || "dropShareButtonEnabled".equals(event.getKey())
+            || "achievementClanName".equals(event.getKey()) || "skipPairingToken".equals(event.getKey())
+            || "connectToWebsite".equals(event.getKey()))
         {
             clanAchievementManager.onPrivacySettingsChanged();
         }
@@ -384,7 +386,7 @@ public class MennicaRadioPlugin extends Plugin
         if ("connectToWebsite".equals(event.getKey()))
         {
             if (config.connectToWebsite()) clientThread.invoke(this::startPairing);
-            else { disconnectRadio(); clanAchievementManager.onPrivacySettingsChanged(); }
+            else { disconnectRadio(); }
         }
     }
 
@@ -481,6 +483,7 @@ public class MennicaRadioPlugin extends Plugin
     {
         updateRadioPlayerNick();
         clanRosterSync.tick(pairingToken);
+        clanAchievementManager.onGameTick();
         ensureRosterSyncButton();
     }
 
@@ -488,6 +491,7 @@ public class MennicaRadioPlugin extends Plugin
     public void onGameStateChanged(net.runelite.api.events.GameStateChanged event)
     {
         clanRosterSync.onState(event.getGameState());
+        clanAchievementManager.onGameStateChanged(event.getGameState());
     }
 
     private net.runelite.api.widgets.Widget rosterSyncButton;
