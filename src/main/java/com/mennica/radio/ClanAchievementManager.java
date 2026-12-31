@@ -470,7 +470,7 @@ final class ClanAchievementManager
             executor.schedule(() -> clientThread.invoke(() -> {
                 refreshReporterIdentity();
                 if(!reporterCurrent(identity))return;
-                if(pending.generation()!=generation || pending.claim(generation,key,System.nanoTime()/1000000))dispatch.run();
+                if(pending.claim(generation,key,System.nanoTime()/1000000))dispatch.run();
             }),delay+2,TimeUnit.MILLISECONDS);
         } catch(java.util.concurrent.RejectedExecutionException e){
             if(pending.release(generation,key)&&reporterCurrent(identity))dispatch.run();
