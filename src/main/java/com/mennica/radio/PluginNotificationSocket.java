@@ -17,6 +17,7 @@ final class PluginNotificationSocket
     private long achievementSentAt;
     private int achievementAttempts;
     private boolean achievementAck;
+    synchronized boolean achievementDemand() { return achievementWanted; }
     synchronized AchievementPendingReports achievementPending() { return achievementPending; }
     synchronized long achievementDelay(String key, boolean owner) {
         return achievementAck ? AchievementReporterElection.delayMillis(key,owner,achievementSelf,achievementMembers) : 0;
