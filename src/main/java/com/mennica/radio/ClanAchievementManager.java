@@ -414,7 +414,11 @@ final class ClanAchievementManager
             .header("Accept", "application/json")
             .post(RequestBody.create(JSON, gson.toJson(body)))
             .build();
-        Runnable dispatch = () -> serviceHttp.newCall(request).enqueue(new Callback()
+        final String diagnosticKey=body.get("eventKey").getAsString();
+        final long diagnosticTime=event.getTimestamp();
+        Runnable dispatch = () -> {
+            reporterDiagnostic(diagnosticKey,diagnosticTime,"POST",0);
+            serviceHttp.newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -461,6 +465,7 @@ final class ClanAchievementManager
                 }
             }
         });
+        };
         refreshReporterIdentity();
         ShareSession identity=reporterIdentity;
         if(ownAchievement||reporterSocket==null||!reporterCurrent(identity)){dispatch.run();return;}
@@ -469,17 +474,25 @@ final class ClanAchievementManager
         long generation=pending.generation();
         long delay=reporterSocket.achievementDelay(key,false);
         AchievementPendingReports.Decision decision=pending.offer(generation,key,false,delay,System.nanoTime()/1000000);
+        reporterDiagnostic(key,diagnosticTime,decision.name(),delay);
         if(decision==AchievementPendingReports.Decision.SEND_NOW){dispatch.run();return;}
         if(decision==AchievementPendingReports.Decision.SUPPRESS)return;
         try {
             executor.schedule(() -> clientThread.invoke(() -> {
                 refreshReporterIdentity();
-                if(!reporterCurrent(identity))return;
+                if(!reporterCurrent(identity)){reporterDiagnostic(key,diagnosticTime,"IDENTITY_CHANGED",delay);return;}
                 if(pending.claim(generation,key,System.nanoTime()/1000000))dispatch.run();
+                else reporterDiagnostic(key,diagnosticTime,"NOT_CLAIMED",delay);
             }),delay+2,TimeUnit.MILLISECONDS);
         } catch(java.util.concurrent.RejectedExecutionException e){
             if(pending.release(generation,key)&&reporterCurrent(identity))dispatch.run();
         }
+    }
+
+    private void reporterDiagnostic(String key,long timestamp,String state,long delay)
+    {
+        if(config.rareDropDiagnosticsEnabled())
+            log.info("MENNICA reporter key={} timestamp={} state={} delayMs={}",key,timestamp,state,delay);
     }
 
     /** Upload only the exact in-memory screenshot from the current manual capture attempt. */
