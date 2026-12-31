@@ -14,7 +14,7 @@ final class AchievementMessagePending {
     synchronized void reset() { generation++; pending.clear(); observed.clear(); acknowledged.clear(); }
     private void expire(long now) {
         acknowledged.values().removeIf(until -> until <= now);
-        pending.entrySet().removeIf(e -> { if(e.getValue()+5000<=now){observed.remove(e.getKey());return true;}return false; });
+        // Pending reports are owned by their scheduled callbacks. Never evict an\n        // unconfirmed report merely because the client thread was stalled.
     }
     synchronized AchievementPendingReports.Decision offer(long session,String key,long delay,long now) {
         if(session!=generation || !AchievementReporterElection.validKey(key))
@@ -39,7 +39,7 @@ final class AchievementMessagePending {
         if(!acknowledged.containsKey(key)&&acknowledged.size()>=LIMIT)
             acknowledged.remove(acknowledged.keySet().iterator().next());
         // Never extend a cached ACK on repeat delivery.
-        acknowledged.merge(key,now+remaining,Math::min);
+        acknowledged.merge(key,Math.min(now+remaining,seen+5000),Math::min);
     }
     synchronized boolean claim(long session,String key,long now) {
         if(session!=generation)return false;
