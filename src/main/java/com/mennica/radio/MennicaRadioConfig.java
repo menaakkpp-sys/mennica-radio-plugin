@@ -43,7 +43,7 @@ public interface MennicaRadioConfig extends Config
         )
     default boolean enabled()
     {
-        return true;
+        return false;
     }
 
     @ConfigItem(
