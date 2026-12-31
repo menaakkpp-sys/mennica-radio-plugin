@@ -7,13 +7,14 @@ import java.util.Map;
 final class AchievementMessagePending {
     private static final int LIMIT = 256;
     private final Map<String, Long> pending = new LinkedHashMap<>();
+    private final Map<String, Long> observed = new LinkedHashMap<>();
     private final Map<String, Long> acknowledged = new LinkedHashMap<>();
     private long generation;
     synchronized long generation() { return generation; }
-    synchronized void reset() { generation++; pending.clear(); acknowledged.clear(); }
+    synchronized void reset() { generation++; pending.clear(); observed.clear(); acknowledged.clear(); }
     private void expire(long now) {
         acknowledged.values().removeIf(until -> until <= now);
-        pending.values().removeIf(until -> until + 5000 <= now);
+        pending.entrySet().removeIf(e -> { if(e.getValue()+5000<=now){observed.remove(e.getKey());return true;}return false; });
     }
     synchronized AchievementPendingReports.Decision offer(long session,String key,long delay,long now) {
         if(session!=generation || !AchievementReporterElection.validKey(key))
@@ -24,12 +25,17 @@ final class AchievementMessagePending {
         if(delay<=0||delay>3500||pending.size()>=LIMIT)
             return AchievementPendingReports.Decision.SEND_NOW;
         pending.put(key,now+delay);
+        observed.put(key,now);
         return AchievementPendingReports.Decision.WAIT;
     }
     synchronized void acknowledge(String key,long remaining,long now) {
         if(!AchievementReporterElection.validKey(key)||remaining<=0||remaining>5000)return;
         expire(now);
-        pending.remove(key);
+        Long seen=observed.get(key);
+        // A message ACK can only cancel an occurrence already observed locally.
+        // Never pre-cache an unmatched ACK for a future identical CC message.
+        if(seen==null || now-seen>=5000)return;
+        pending.remove(key); observed.remove(key);
         if(!acknowledged.containsKey(key)&&acknowledged.size()>=LIMIT)
             acknowledged.remove(acknowledged.keySet().iterator().next());
         // Never extend a cached ACK on repeat delivery.
@@ -39,9 +45,10 @@ final class AchievementMessagePending {
         if(session!=generation)return false;
         Long deadline=pending.get(key);
         if(deadline==null||deadline>now)return false;
-        pending.remove(key);return true;
+        pending.remove(key);observed.remove(key);return true;
     }
     synchronized boolean release(long session,String key) {
-        return session==generation&&pending.remove(key)!=null;
+        if(session!=generation)return false;
+        observed.remove(key);return pending.remove(key)!=null;
     }
 }
