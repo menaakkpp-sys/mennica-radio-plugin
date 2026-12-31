@@ -16,7 +16,8 @@ final class PluginNotificationSocket
     private final AchievementPendingReports achievementPending = new AchievementPendingReports();
     private long achievementSentAt;
     private int achievementAttempts;
-    private boolean achievementAck;
+    private boolean achievementAck, achievementMessageOffered, achievementMessageAck;
+    synchronized boolean achievementMessageAck() { return achievementMessageAck; }
     synchronized boolean achievementDemand() { return achievementWanted; }
     synchronized AchievementPendingReports achievementPending() { return achievementPending; }
     synchronized long achievementDelay(String key, boolean owner) {
@@ -35,7 +36,7 @@ final class PluginNotificationSocket
         else resetAchievements();
     }
     private void resetAchievements(){
-        achievementOffered=false;achievementReady=false;achievementAck=false;achievementSelf=null;
+        achievementOffered=false;achievementReady=false;achievementAck=false;achievementMessageOffered=false;achievementMessageAck=false;achievementSelf=null;
         achievementMembers=java.util.Collections.emptyList();achievementSentAt=0;achievementAttempts=0;
     }
     private void registerAchievements(long now){
@@ -43,13 +44,14 @@ final class PluginNotificationSocket
         if(achievementSentAt!=0&&now-achievementSentAt<TimeUnit.SECONDS.toNanos(5))return;
         JsonObject m=new JsonObject();m.addProperty("version",1);m.addProperty("type","achievement-register");
         m.addProperty("token",achievementToken);m.addProperty("clan",achievementClan);
+        if(achievementMessageOffered)m.addProperty("messageAck",true);
         achievementSentAt=now;achievementAttempts++;socket.send(m.toString());
     }
     private boolean receiveAchievement(String type,JsonObject m){
         if(!type.startsWith("achievement-"))return false;
         if(!achievementOffered||!achievementWanted||!ready)return true;
         try {
-            if("achievement-registry-ready".equals(type)&&m.size()==2){achievementReady=true;registerAchievements(System.nanoTime());return true;}
+            if("achievement-registry-ready".equals(type)&&(m.size()==2||(m.size()==3&&m.has("messageAck")&&m.get("messageAck").isJsonPrimitive()&&m.get("messageAck").getAsJsonPrimitive().isBoolean()&&m.get("messageAck").getAsBoolean()))){achievementMessageOffered=m.has("messageAck");achievementReady=true;registerAchievements(System.nanoTime());return true;}
             if("achievement-roster".equals(type)&&achievementReady&&achievementAttempts>0){
                 String self=m.get("self").getAsString();
                 com.google.gson.JsonArray members=m.getAsJsonArray("members");
@@ -63,15 +65,17 @@ final class PluginNotificationSocket
                 if(!unique.contains(self))throw new IllegalArgumentException();
                 achievementSelf=self;achievementMembers=java.util.Collections.unmodifiableList(ids);
                 achievementAck=m.has("commitAck")&&m.get("commitAck").isJsonPrimitive()&&m.get("commitAck").getAsJsonPrimitive().isBoolean()&&m.get("commitAck").getAsBoolean();
+                achievementMessageAck=achievementAck&&achievementMessageOffered&&m.has("messageAck")&&m.get("messageAck").isJsonPrimitive()&&m.get("messageAck").getAsJsonPrimitive().isBoolean()&&m.get("messageAck").getAsBoolean();
                 return true;
             }
+            if("achievement-message-committed".equals(type))return true; // Until message pending integration is installed.
             if("achievement-committed".equals(type)&&achievementAck&&m.size()==3){
                 String key=m.get("eventKey").getAsString();
                 if(AchievementReporterElection.validKey(key))achievementPending.acknowledge(achievementPending.generation(),key,System.nanoTime()/1000000);
                 return true;
             }
         }catch(RuntimeException ignored){ /* Optional protocol must not disable unrelated features. */ }
-        achievementAck=false;achievementReady=false;achievementSelf=null;achievementMembers=java.util.Collections.emptyList();
+        achievementAck=false;achievementMessageAck=false;achievementMessageOffered=false;achievementReady=false;achievementSelf=null;achievementMembers=java.util.Collections.emptyList();
         return true;
     }
     private boolean ready, unsupported, cofferReady;
@@ -204,7 +208,7 @@ final class PluginNotificationSocket
         sessionAllowed=protocolFallback<=1&&"https://miednica.site".equals(base);
         try {
             achievementOffered=achievementWanted&&!achievementFallback&&sessionAllowed;
-            Request request=MennicaNetwork.request(this).url(base+"/api/realtime/plugin-events"+(protocolFallback==0&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1&track=1":protocolFallback==1&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1":protocolFallback<=2?"?coffer=1&party=1&lease=1":protocolFallback==3?"?coffer=1&party=1":protocolFallback==4?"?coffer=1":"")+(achievementOffered?"&achievements=1":"")).build();
+            Request request=MennicaNetwork.request(this).url(base+"/api/realtime/plugin-events"+(protocolFallback==0&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1&track=1":protocolFallback==1&&"https://miednica.site".equals(base)?"?coffer=1&party=1&lease=1&session=1":protocolFallback<=2?"?coffer=1&party=1&lease=1":protocolFallback==3?"?coffer=1&party=1":protocolFallback==4?"?coffer=1":"")+(achievementOffered?"&achievements=1&achievementMessageAck=1":"")).build();
             OkHttpClient nativeClient=http.newBuilder().cookieJar(CookieJar.NO_COOKIES)
                 .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
                 .followRedirects(false).followSslRedirects(false)
