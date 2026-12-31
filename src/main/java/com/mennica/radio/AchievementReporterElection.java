@@ -44,7 +44,7 @@ final class AchievementReporterElection
             if (order > 0 || (order == 0 && id.compareTo(self) < 0)) rank++;
         }
         // Keep all ranks distinct while bounding the maximum fallback delay.
-        long step = Math.min(WITNESS_STEP_MS, (MAX_DELAY_MS - OWNER_GRACE_MS) / MAX_MEMBERS);
+        long step = Math.min(WITNESS_STEP_MS, (MAX_DELAY_MS - OWNER_GRACE_MS) / Math.max(1, snapshot.size() - 1));
         return OWNER_GRACE_MS + rank * step;
     }
 
