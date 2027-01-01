@@ -73,6 +73,47 @@ public class AchievementMultiClientScenarioTest {
         assertEquals(expected,simulate(5,true,true,2000));
     }
 
+    private static String hash(String value) throws Exception {
+        byte[] bytes=java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder out=new StringBuilder();
+        for(byte v:bytes) out.append(String.format("%02x",v & 255));
+        return out.toString();
+    }
+
+    @Test public void timestampSkewUsesSharedMessageKey() throws Exception {
+        String message="Example Player received a drop: Twisted bow";
+        String messageKey=hash(message);
+        for(int n:COUNTS) {
+            Set<String> eventKeys=new HashSet<>();
+            List<AchievementMessagePending> witnesses=new ArrayList<>();
+            for(int i=0;i<n;i++) {
+                eventKeys.add(hash((1700000000L+i)+"|"+message));
+                AchievementMessagePending p=new AchievementMessagePending();
+                assertEquals(WAIT,p.offer(p.generation(),messageKey,1500,0));
+                witnesses.add(p);
+            }
+            assertEquals(n,eventKeys.size());
+            for(AchievementMessagePending p:witnesses) {
+                p.acknowledge(messageKey,4900,100);
+                assertFalse(p.claim(p.generation(),messageKey,1500));
+            }
+        }
+    }
+
+    @Test public void distinctMessagesRemainIndependent() throws Exception {
+        String first=hash("Example Player received a drop: Twisted bow");
+        String second=hash("Another Player received a drop: Twisted bow");
+        assertNotEquals(first,second);
+        AchievementMessagePending p=new AchievementMessagePending();
+        long g=p.generation();
+        assertEquals(WAIT,p.offer(g,first,1500,0));
+        assertEquals(WAIT,p.offer(g,second,1500,0));
+        p.acknowledge(first,4900,100);
+        assertFalse(p.claim(g,first,1500));
+        assertTrue(p.claim(g,second,1500));
+    }
+
     @Test public void differentEventKeysAreNotCancelledByExactAck() {
         AchievementPendingReports p = new AchievementPendingReports();
         long g=p.generation();
