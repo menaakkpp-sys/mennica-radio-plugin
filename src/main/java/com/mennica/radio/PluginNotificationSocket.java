@@ -78,6 +78,7 @@ final class PluginNotificationSocket
         try {
             if("achievement-registry-ready".equals(type)&&(m.size()==2||(m.size()==3&&m.has("messageAck")&&m.get("messageAck").isJsonPrimitive()&&m.get("messageAck").getAsJsonPrimitive().isBoolean()&&m.get("messageAck").getAsBoolean()))){achievementMessageOffered=m.has("messageAck");achievementReady=true;registerAchievements(System.nanoTime());return true;}
             if("achievement-roster".equals(type)&&achievementReady&&achievementAttempts>0){
+                if(!m.has("self")||!m.get("self").isJsonPrimitive()||!m.get("self").getAsJsonPrimitive().isString())throw new IllegalArgumentException();
                 String self=m.get("self").getAsString();
                 com.google.gson.JsonArray members=m.getAsJsonArray("members");
                 if(!AchievementReporterElection.validId(self)||members.size()>500)throw new IllegalArgumentException();
@@ -94,7 +95,7 @@ final class PluginNotificationSocket
                 return true;
             }
             if("achievement-message-committed".equals(type)) {
-                if(achievementMessageAck&&m.size()==4&&m.has("messageKey")&&m.has("remainingMs")) {
+                if(achievementMessageAck&&m.size()==4&&m.has("messageKey")&&m.get("messageKey").isJsonPrimitive()&&m.get("messageKey").getAsJsonPrimitive().isString()&&m.has("remainingMs")&&m.get("remainingMs").isJsonPrimitive()&&m.get("remainingMs").getAsJsonPrimitive().isNumber()) {
                     String key=m.get("messageKey").getAsString();
                     String remaining=m.get("remainingMs").getAsString();
                     if(remaining.matches("[0-9]{1,4}")) {
@@ -106,7 +107,7 @@ final class PluginNotificationSocket
                 }
                 return true;
             }
-            if("achievement-committed".equals(type)&&achievementAck&&m.size()==3){
+            if("achievement-committed".equals(type)&&achievementAck&&m.size()==3&&m.has("eventKey")&&m.get("eventKey").isJsonPrimitive()&&m.get("eventKey").getAsJsonPrimitive().isString()){
                 String key=m.get("eventKey").getAsString();
                 if(AchievementReporterElection.validKey(key))achievementPending.acknowledge(achievementPending.generation(),key,System.nanoTime()/1000000);
                 return true;
